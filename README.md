@@ -18,6 +18,7 @@ It doesn't replace or copy the Overview. Home Assistant still builds its own Ove
 | Media playing | ▶ badge. Tap it for the player. |
 | Heating or cooling | 🔥 or ❄ badge. |
 | Leak, smoke, gas or CO | Red ⚠ badge. |
+| LD2410 Tuner radars (optional) | A duration picker with **Present** and **Empty** buttons at the top of the card. See [Labelling rooms for LD2410 Tuner](#labelling-rooms-for-ld2410-tuner). |
 
 Each **room page** also gets a status strip at the top. For example: "2/3 on · Occupied (or Clear · 12m ago) · 186 W · → 20° · Window · Planet Earth III · ⚠ Leak · 🪫 1".
 
@@ -70,7 +71,21 @@ These entities are deliberately not assigned to the room, so they never count th
 - Status strip at the top of room pages
 - Use the room averages as each room's temperature and humidity
 - Which badges to show, and the maximum per card (room tiles are small, so the default is 3)
+- Present / Empty buttons on rooms with LD2410 Tuner radars
 - Entities to ignore completely
+
+## Labelling rooms for LD2410 Tuner
+
+If [LD2410 Tuner](https://github.com/GarbledMess/ld2410_tuner) 1.47.0 or later is installed, rooms with its recording radars get a duration picker and **Present** / **Empty** buttons at the top of their room card, and on the room page's status strip. Pick how long (1 minute to 1 hour), then press **Present** or **Empty**: the tuner labels that room from now for that long, which it uses to learn the radars' thresholds.
+
+- The lit button counts down. Tap it again to stop the label early.
+- Pressing the other button replaces what's left of the current label.
+- The duration you pick is remembered in that browser.
+- Only admins see the buttons, because the tuner's labelling commands are admin-only.
+
+Without the tuner, with an older tuner, or in rooms without its radars, nothing is shown and the cards look as before. Turn the buttons off under General settings.
+
+On the built-in Overview, a room card with the buttons is one grid row taller, so the room's own card keeps its normal size below them.
 
 ## Extras for custom dashboards
 

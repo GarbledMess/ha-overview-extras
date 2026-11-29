@@ -29,6 +29,7 @@ async def test_full_lifecycle(hass: HomeAssistant, hass_client) -> None:
     urls = _module_urls(hass)
     assert len(urls) == 1
     assert urls[0].startswith("/overview_extras/overview-extras.js?enhance_overview=1")
+    assert "quick_labels" not in urls[0]  # unset: the module's default (on) applies
 
     # The module is actually served
     client = await hass_client()
@@ -58,6 +59,7 @@ async def test_full_lifecycle(hass: HomeAssistant, hass_client) -> None:
             "show_power": True,
             "show_presence": True,
             "area_strip": True,
+            "quick_labels": False,
             "set_primary": True,
             "badges": ["lights", "media"],
             "max_badges": 2,
@@ -75,6 +77,7 @@ async def test_full_lifecycle(hass: HomeAssistant, hass_client) -> None:
     assert "show_glow=0" in url
     assert "badges=lights,media" in url
     assert "max_badges=2" in url
+    assert "quick_labels=0" in url
 
     # Removing the integration stops the injection
     assert await hass.config_entries.async_remove(entry.entry_id)

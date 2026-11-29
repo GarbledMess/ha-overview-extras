@@ -30,6 +30,7 @@ from .const import (
     CONF_EXCLUDE_ENTITIES,
     CONF_MAX_BADGES,
     CONF_POWER_EXCLUDE,
+    CONF_QUICK_LABELS,
     CONF_SHOW_GLOW,
     CONF_SHOW_POWER,
     CONF_SHOW_PRESENCE,
@@ -114,7 +115,7 @@ def module_url(options: dict) -> str:
             params[key] = ",".join(options[key])
     if options.get(CONF_MAX_BADGES) is not None:
         params[CONF_MAX_BADGES] = str(int(options[CONF_MAX_BADGES]))
-    for key in (CONF_SHOW_GLOW, CONF_SHOW_POWER, CONF_SHOW_PRESENCE, CONF_AREA_STRIP):
+    for key in (CONF_SHOW_GLOW, CONF_SHOW_POWER, CONF_SHOW_PRESENCE, CONF_AREA_STRIP, CONF_QUICK_LABELS):
         if key in options:
             params[key] = "1" if options[key] else "0"
     # Version last: busts the browser cache on upgrade.

@@ -146,13 +146,33 @@
     themes: { darkMode: false },
     calls: [],
     callService(d, s, data, target) { this.calls.push({ d, s, data, target }); return Promise.resolve(); },
+    user: { is_admin: true },
+    tuner: { quick: {} }, // ?tuner=1: as if LD2410 Tuner 1.47+ has radars in these rooms
     callWS: async (msg) =>
       msg.type === "frontend/get_system_data" ? { value: { favorite_entities: [] } }
+      : msg.type.startsWith("ld2410_tuner/") ? window.mockTuner(msg)
       // As if the user unticked the console's power plug in Configure -> Room sources -> Living Room.
       : msg.type === "overview_extras/sources" ? { excluded: { living_room: { power: ["sensor.console_power"] } } }
       : null,
     localize: () => "",
   };
+  // Without ?tuner=1 the commands fail as they do when the tuner isn't installed.
+  window.mockTuner = (msg) => {
+    if (!new URLSearchParams(location.search).has("tuner")) throw { code: "unknown_command", message: "Unknown command." };
+    const rooms = { living_room: "Living Room", office: "Office", bedroom: "Bedroom" };
+    const q = window.mockHass.tuner.quick;
+    window.mockHass.calls.push({ ws: msg });
+    const pub = (a) => (a && a.end > Date.now() / 1000 ? { state: a.state, remaining: a.end - Date.now() / 1000 } : null);
+    if (msg.type === "ld2410_tuner/quick_label_areas")
+      return { version: 1, areas: Object.fromEntries(Object.entries(rooms).map(([id, name]) => [id, { group_id: `area:${id}`, name, radars: 1, active: pub(q[id]) }])) };
+    if (msg.type === "ld2410_tuner/quick_label_area") {
+      if (msg.state === "cancel") delete q[msg.area_id];
+      else q[msg.area_id] = { state: msg.state, end: Date.now() / 1000 + msg.seconds };
+      return { ok: true, active: pub(q[msg.area_id]) };
+    }
+    throw { code: "unknown_command", message: "Unknown command." };
+  };
+  if (new URLSearchParams(location.search).has("tuner")) window.mockHass.tuner.quick.living_room = { state: "present", end: Date.now() / 1000 + 250 };
 </script>
 <script type="module">
   const MODE = new URLSearchParams(location.search).get("mode") || "injected";
