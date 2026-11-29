@@ -246,8 +246,7 @@ function navigate(path) {
 /*
  * If LD2410 Tuner (1.47+) is installed, rooms with its radars can be labelled Present or
  * Empty for the next few minutes (positive durations) or the last few (negative ones).
- * Room cards get one small round button (so they keep their size) that opens the controls
- * over the card; room pages get the controls inline at the top. Without the tuner, with an
+ * The controls sit at the top of each such room's page; room cards are left as they are. Without the tuner, with an
  * older tuner, or for a user the tuner doesn't allow (its setting), nothing is shown.
  */
 
@@ -378,25 +377,12 @@ const QL_CSS = `
   .ql button[data-ql="present"] { --c: var(--ea-presence-color); }
   .ql button[data-ql="not_present"] { --c: var(--ea-neutral-color); }
   .ql button.active { background: color-mix(in srgb, var(--c) 45%, transparent); box-shadow: inset 0 0 0 2px var(--c); }
-  .ql button.qlclose { flex: none; width: 32px; padding: 0; }
   .ql button:disabled { opacity: 0.5; cursor: default; }
   .ql select:focus-visible, .ql button:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 1px; }
-  /* Opened over a card: fills the card, never resizes it. Wraps to rows on narrow cards. */
-  .qlpop {
-    position: absolute; inset: 0; z-index: 3; box-sizing: border-box; padding: 6px;
-    display: flex; align-items: center; justify-content: center; border-radius: inherit;
-    background: var(--ha-card-background, var(--card-background-color, #fff));
-    border: var(--ha-card-border-width, 1px) solid var(--ha-card-border-color, var(--divider-color, #e0e0e0));
-  }
-  .qlpop[hidden] { display: none; }
-  .qlpop .ql { flex-wrap: wrap; width: 100%; max-width: 360px; align-content: center; gap: 4px; }
-  .qlpop .ql select { flex: 1 1 calc(100% - 36px); min-width: 0; height: 30px; }
-  .qlpop .ql button { height: 30px; }
-  .qlpop .ql button[data-ql] { flex: 1 1 calc(50% - 2px); min-width: 84px; }
 `;
 
-/** The controls: duration picker and Present / Empty buttons (plus a close button over cards). */
-function quickLabelHtml(areaId, areaName, { closable = false } = {}) {
+/** The controls: duration picker and Present / Empty buttons. */
+function quickLabelHtml(areaId, areaName) {
   const run = quickLabels.running(areaId);
   const secs = quickLabels.seconds();
   const opts = quickLabels
@@ -416,31 +402,17 @@ function quickLabelHtml(areaId, areaName, { closable = false } = {}) {
   };
   return `<div class="ql" role="group" aria-label="${esc(`Label ${areaName} for LD2410 Tuner`)}">
     <select data-ql-seconds title="How long: negative labels the last few minutes" aria-label="How long to label for (negative: the last few minutes)">${opts}</select>
-    ${closable ? `<button type="button" class="qlclose" data-ql-close title="Close" aria-label="Close"><span aria-hidden="true">✕</span></button>` : ""}
     ${btn("present", "mdi:home-account", "Present")}${btn("not_present", "mdi:home-outline", "Empty")}
   </div>`;
 }
 
-/** The small round button on room cards; lit with a countdown while a label runs. */
-function quickLabelBadgeHtml(areaId, areaName, cls) {
-  const run = quickLabels.running(areaId);
-  const kind = run?.state === "present" ? "presence" : "quick";
-  const title = run
-    ? `${areaName}: labelled ${QL_NAMES[run.state]} for another ${fmtLeft(run.ends - Date.now())}. Tap to change.`
-    : `Label ${areaName} present or empty (LD2410 Tuner)`;
-  const icon = run ? (run.state === "present" ? "mdi:home-account" : "mdi:home-outline") : "mdi:account-outline";
-  return `<button type="button" class="${cls} ${run ? "on" : ""}" data-kind="${kind}" data-ql-open title="${esc(title)}" aria-label="${esc(title)}" aria-haspopup="true"><ha-icon icon="${icon}"></ha-icon>${run ? `<span>${esc(fmtLeft(run.ends - Date.now()))}</span>` : ""}</button>`;
-}
-
 /**
  * Wires a card to the quick-label controls. `host` provides: _hass, _qlArea(), _qlRender().
- * `open` is whether the controls are shown over the card (compact cards).
  */
 class QuickLabelController {
   constructor(host) {
     this.host = host;
     this.busy = false;
-    this.open = false;
   }
   connect() {
     this.unsub = quickLabels.subscribe(() => this.host._qlRender());
@@ -455,21 +427,11 @@ class QuickLabelController {
   disconnect() {
     this.unsub?.();
     clearInterval(this.timer);
-    this.open = false;
   }
-  setOpen(open) {
-    this.open = open;
-    this.host._qlRender();
-  }
-  /** True when the event came from the controls or their button (and was handled). */
+  /** True when the event came from the controls (and was handled). */
   handle(ev) {
     const path = ev.composedPath();
-    if (path.some((n) => n.dataset?.qlOpen !== undefined)) {
-      ev.stopPropagation();
-      if (ev.type === "click") this.setOpen(!this.open);
-      return true;
-    }
-    if (!path.some((n) => n.classList?.contains("ql") || n.classList?.contains("qlpop"))) return false;
+    if (!path.some((n) => n.classList?.contains("ql"))) return false;
     ev.stopPropagation();
     if (ev.type === "change") {
       const sel = path.find((n) => n.dataset?.qlSeconds !== undefined);
@@ -480,10 +442,6 @@ class QuickLabelController {
       return true;
     }
     if (ev.type !== "click") return true;
-    if (path.some((n) => n.dataset?.qlClose !== undefined)) {
-      this.setOpen(false);
-      return true;
-    }
     const btn = path.find((n) => n.dataset?.ql);
     if (btn) this._press(btn.dataset.ql);
     return true;
@@ -502,7 +460,6 @@ class QuickLabelController {
         const name = hass.areas?.[area]?.name || quickLabels.get(area)?.name || area;
         fire(this.host, "hass-notification", { message: `${name} labelled ${QL_NAMES[state]} for the last ${qlText(-secs)}` });
       }
-      if (this.open) this.setOpen(false);
     } catch (e) {
       fire(this.host, "hass-notification", { message: `Couldn't label the room: ${e?.message || e?.code || e}` });
       quickLabels.load(hass, true);
@@ -930,37 +887,20 @@ class EnhancedAreaCard extends EABaseCard {
 
   /* ---- Quick presence labels ---- */
 
-  /** The area to show the label controls for, or null. */
+  /** The area to show the label controls for, or null. Only room pages (the strip) show them. */
   _qlArea() {
     const cfg = this._config;
-    if (!cfg || !this._hass || cfg.quick_label === false) return null;
+    if (!cfg || !this._hass || !cfg.hide_header || cfg.quick_label === false) return null;
     return quickLabels.get(cfg.area) ? cfg.area : null;
   }
 
-  /**
-   * Room pages (the strip) show the controls inline in `.qlslot`. Room cards show a round
-   * button in `.qlb` that opens them over the card in `.qlpop`, so the card never grows.
-   */
   _qlRender() {
-    const area = this._qlArea();
-    const open = !!area && this._ql.open;
-    // Don't re-render under an open duration picker, unless the controls open or close.
-    if (this.shadowRoot.activeElement?.tagName === "SELECT" && open === this._qlOpenShown) return;
-    this._qlOpenShown = open;
-    if (this._wrapped && !!area !== this._qlShown) {
-      this._qlShown = !!area; // the badge count changes: redo the badges
-      this._sig = null;
-      this._update();
-    }
-    const name = this._hass?.areas?.[area]?.name || quickLabels.get(area)?.name || area;
     const slot = this.shadowRoot.querySelector(".qlslot");
-    if (slot) slot.innerHTML = area ? quickLabelHtml(area, name) : "";
-    const badge = this.shadowRoot.querySelector(".qlb");
-    if (badge) badge.innerHTML = area ? quickLabelBadgeHtml(area, name, this._wrapped ? "badge" : "chip") : "";
-    const pop = this.shadowRoot.querySelector(".qlpop");
-    if (!pop) return;
-    pop.hidden = !open;
-    pop.innerHTML = open ? quickLabelHtml(area, name, { closable: true }) : "";
+    // Don't re-render under an open duration picker.
+    if (!slot || this.shadowRoot.activeElement?.tagName === "SELECT") return;
+    const area = this._qlArea();
+    const name = this._hass?.areas?.[area]?.name || quickLabels.get(area)?.name || area;
+    slot.innerHTML = area ? quickLabelHtml(area, name) : "";
   }
 
   /* ---- Wrapped mode: the real built-in area card plus injected extras ---- */
@@ -1003,8 +943,6 @@ class EnhancedAreaCard extends EABaseCard {
         /* Never grow past the grid cell HA gave us (fixed rows on the Overview). */
         .wrap { position: relative; height: 100%; overflow: hidden; border-radius: var(--ha-card-border-radius, 12px); }
         .wrap > .inner, .inner > * { height: 100%; display: block; }
-        .qlb { display: contents; }
-        ${QL_CSS}
         /* Lights on: tint the card border with the light colour, as HA does for active tiles. */
         .wrap.lit { --ha-card-border-color: var(--ea-light-color); }
         ${KIND_CSS}
@@ -1027,11 +965,10 @@ class EnhancedAreaCard extends EABaseCard {
         .badge:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 1px; }
         .badge ha-icon { --mdc-icon-size: 16px; }
       </style>
-      <div class="wrap"><div class="inner"></div><div class="badges"><span class="qlb"></span><span class="chipsb" style="display:contents"></span></div><div class="qlpop" hidden></div></div>`;
+      <div class="wrap"><div class="inner"></div><div class="badges"></div></div>`;
     this.shadowRoot.querySelector(".inner").appendChild(el);
     this._sig = null;
     this._update();
-    this._qlRender();
   }
 
   _updateWrapped() {
@@ -1040,7 +977,6 @@ class EnhancedAreaCard extends EABaseCard {
     if (this._inner) this._inner.hass = hass;
     const wrap = this.shadowRoot.querySelector(".wrap");
     if (!wrap) return;
-    if (cfg.quick_label !== false) quickLabels.load(hass);
     const area = hass.areas?.[cfg.area];
     const ids = this._ids();
     const sig = signature(hass, ids);
@@ -1057,9 +993,7 @@ class EnhancedAreaCard extends EABaseCard {
     // Lights only earn a badge while on; idle climate isn't worth one.
     if (byKind.lights?.state !== "on") delete byKind.lights;
     if (byKind.climate?.state === "idle") delete byKind.climate;
-    const chips = want.map((k) => byKind[k]).filter(Boolean)
-      // The label button counts as one of the card's badges, so the column never grows.
-      .slice(0, Math.max(0, (cfg.max_badges ?? 3) - (this._qlArea() ? 1 : 0)));
+    const chips = want.map((k) => byKind[k]).filter(Boolean).slice(0, cfg.max_badges ?? 3);
     // Badges are compact: icon, plus a count where it means something.
     const label = (c) => {
       if (c.kind === "lights") return sum.lights.on.length > 1 ? String(sum.lights.on.length) : "";
@@ -1068,7 +1002,7 @@ class EnhancedAreaCard extends EABaseCard {
     };
     this._chips = chips;
     wrap.classList.toggle("lit", cfg.show_glow !== false && sum.lights.on.length > 0);
-    this.shadowRoot.querySelector(".chipsb").innerHTML = chipsHtml(chips, "badge", label);
+    this.shadowRoot.querySelector(".badges").innerHTML = chipsHtml(chips, "badge", label);
   }
 
   _ids() {
@@ -1102,7 +1036,7 @@ class EnhancedAreaCard extends EABaseCard {
       signature(hass, ids) +
       (area ? area.name + area.icon + area.picture + area.temperature_entity_id + area.humidity_entity_id : "") +
       (hass.themes?.darkMode ? "d" : "l");
-    if (cfg.quick_label !== false) quickLabels.load(hass);
+    if (cfg.hide_header && cfg.quick_label !== false) quickLabels.load(hass);
     if (sig === this._sig) return;
     // Re-rendering would close an open duration picker; catch up on the next update.
     if (this.shadowRoot.activeElement?.tagName === "SELECT") return;
@@ -1188,9 +1122,7 @@ class EnhancedAreaCard extends EABaseCard {
         ha-card .chip ha-icon { --mdc-icon-size: 16px; }
         .arrow { color: var(--secondary-text-color); --mdc-icon-size: 20px; opacity: 0.6; }
         .chips { position: relative; }
-        .chips:empty, .chips:not(:has(> button, > .qlb > button)) { display: none; }
-        .qlb { display: contents; }
-        ${QL_CSS}
+        .chips:empty { display: none; }
       </style>
       <ha-card class="${lit ? "lit" : ""} ${occupied ? "occupied" : ""}">
         ${picture ? `<div class="bg" style="background-image:url('${esc(area.picture)}')"></div>` : ""}
@@ -1205,11 +1137,9 @@ class EnhancedAreaCard extends EABaseCard {
           </div>
           ${cfg.navigation_path ? `<ha-icon class="arrow" icon="mdi:chevron-right"></ha-icon>` : ""}
         </div>
-        <div class="chips"><span class="qlb"></span>${chipsHtml(chips)}</div>
-        <div class="qlpop" hidden></div>
+        <div class="chips">${chipsHtml(chips)}</div>
       </ha-card>
     `;
-    this._qlRender();
   }
 }
 
@@ -1585,7 +1515,8 @@ function patchStrategyClass(name, cls) {
     try {
       const o = { ...(opts === true ? {} : opts) };
       o.sources ??= await fetchSources(hass);
-      if (o.card?.quick_label !== false) o.quick ??= await quickLabels.load(hass);
+      // Only room pages show the label controls.
+      if (name === "home-area-view-strategy" && o.card?.quick_label !== false) o.quick ??= await quickLabels.load(hass);
       return VIEW_TRANSFORMS[name](view, config, hass, o);
     } catch (e) {
       console.warn("[enhanced-areas] could not enhance", name, e);
