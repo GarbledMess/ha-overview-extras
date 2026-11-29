@@ -18,7 +18,7 @@ It doesn't replace or copy the Overview. Home Assistant still builds its own Ove
 | Media playing | ▶ badge. Tap it for the player. |
 | Heating or cooling | 🔥 or ❄ badge. |
 | Leak, smoke, gas or CO | Red ⚠ badge. |
-| LD2410 Tuner radars (optional) | A duration picker with **Present** and **Empty** buttons at the top of the card. See [Labelling rooms for LD2410 Tuner](#labelling-rooms-for-ld2410-tuner). |
+| LD2410 Tuner radars (optional) | A small round button that opens **Present** / **Empty** labelling over the card. See [Labelling rooms for LD2410 Tuner](#labelling-rooms-for-ld2410-tuner). |
 
 Each **room page** also gets a status strip at the top. For example: "2/3 on · Occupied (or Clear · 12m ago) · 186 W · → 20° · Window · Planet Earth III · ⚠ Leak · 🪫 1".
 
@@ -71,21 +71,24 @@ These entities are deliberately not assigned to the room, so they never count th
 - Status strip at the top of room pages
 - Use the room averages as each room's temperature and humidity
 - Which badges to show, and the maximum per card (room tiles are small, so the default is 3)
-- Present / Empty buttons on rooms with LD2410 Tuner radars
+- Present / Empty labelling for rooms with LD2410 Tuner radars
 - Entities to ignore completely
 
 ## Labelling rooms for LD2410 Tuner
 
-If [LD2410 Tuner](https://github.com/GarbledMess/ld2410_tuner) 1.47.0 or later is installed, rooms with its recording radars get a duration picker and **Present** / **Empty** buttons at the top of their room card, and on the room page's status strip. Pick how long (1 minute to 1 hour), then press **Present** or **Empty**: the tuner labels that room from now for that long, which it uses to learn the radars' thresholds.
+If [LD2410 Tuner](https://github.com/GarbledMess/ld2410_tuner) 1.47.0 or later is installed, rooms with its recording radars can be labelled **Present** or **Empty**. The tuner uses these labels to learn the radars' thresholds.
 
-- The lit button counts down. Tap it again to stop the label early.
-- Pressing the other button replaces what's left of the current label.
-- The duration you pick is remembered in that browser.
-- Only admins see the buttons, because the tuner's labelling commands are admin-only.
+- **On a room page** (tap into the room), a duration picker and Present / Empty buttons sit at the top, under the status strip.
+- **On a room card**, a small round button (it counts as one of the card's badges, so cards keep their size) opens the same controls over the card. While a label runs, the button lights up with a countdown.
 
-Without the tuner, with an older tuner, or in rooms without its radars, nothing is shown and the cards look as before. Turn the buttons off under General settings.
+Pick a duration, then press Present or Empty:
 
-On the built-in Overview, a room card with the buttons is one grid row taller, so the room's own card keeps its normal size below them.
+- **1m to 1h** labels the room from now for that long. Pressing the lit button stops it early; pressing the other button replaces what's left of it.
+- **−1m to −1h** labels the last few minutes, such as "the room was empty for the last 5 minutes". A running label keeps running.
+
+The duration you pick is remembered in that browser. Who may label is set in LD2410 Tuner under Configure → **Labelling from room cards**: admins only (the default), everyone, or admins plus users you choose.
+
+Without the tuner, with an older tuner, in rooms without its radars, or for users the tuner doesn't allow, nothing is shown and the cards look as before. Turn it off under General settings.
 
 ## Extras for custom dashboards
 

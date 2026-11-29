@@ -164,7 +164,7 @@
     window.mockHass.calls.push({ ws: msg });
     const pub = (a) => (a && a.end > Date.now() / 1000 ? { state: a.state, remaining: a.end - Date.now() / 1000 } : null);
     if (msg.type === "ld2410_tuner/quick_label_areas")
-      return { version: 1, areas: Object.fromEntries(Object.entries(rooms).map(([id, name]) => [id, { group_id: `area:${id}`, name, radars: 1, active: pub(q[id]) }])) };
+      return { version: 2, past: true, areas: Object.fromEntries(Object.entries(rooms).map(([id, name]) => [id, { group_id: `area:${id}`, name, radars: 1, active: pub(q[id]) }])) };
     if (msg.type === "ld2410_tuner/quick_label_area") {
       if (msg.state === "cancel") delete q[msg.area_id];
       else q[msg.area_id] = { state: msg.state, end: Date.now() / 1000 + msg.seconds };
