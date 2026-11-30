@@ -35,6 +35,7 @@ from .const import (
     CONF_BADGES,
     CONF_EXCLUDE_ENTITIES,
     CONF_MAX_BADGES,
+    CONF_QUICK_LABELS,
     CONF_SHOW_GLOW,
     CONF_SHOW_POWER,
     CONF_SHOW_PRESENCE,
@@ -144,6 +145,7 @@ class OverviewExtrasOptionsFlow(OptionsFlowWithReload):
                 vol.Optional(CONF_SHOW_POWER, default=o.get(CONF_SHOW_POWER, True)): BooleanSelector(),
                 vol.Optional(CONF_SHOW_PRESENCE, default=o.get(CONF_SHOW_PRESENCE, True)): BooleanSelector(),
                 vol.Optional(CONF_AREA_STRIP, default=o.get(CONF_AREA_STRIP, True)): BooleanSelector(),
+                vol.Optional(CONF_QUICK_LABELS, default=o.get(CONF_QUICK_LABELS, True)): BooleanSelector(),
                 vol.Optional(CONF_SET_PRIMARY, default=o.get(CONF_SET_PRIMARY, True)): BooleanSelector(),
                 vol.Optional(CONF_UPDATE_INTERVAL, default=o.get(CONF_UPDATE_INTERVAL, DEFAULT_UPDATE_INTERVAL)): NumberSelector(
                     NumberSelectorConfig(min=5, max=600, step=5, mode=NumberSelectorMode.BOX, unit_of_measurement="s")

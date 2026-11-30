@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.6.0
+
+- **Label rooms for LD2410 Tuner.** If [LD2410 Tuner](https://github.com/GarbledMess/ld2410_tuner) 1.47.0 or later is installed, rooms with its recording radars can be labelled **Present** or **Empty**:
+  - **Room pages** (tap into the room) show a duration picker and Present / Empty buttons at the top, under the status strip, or on their own if the strip is off. Room cards on the Overview are unchanged.
+  - Positive durations (1m to 1h) label from now. Negative ones (−1m to −1h) label the last few minutes.
+  - While a label runs, its button lights up with a countdown. Tap it with a positive duration to stop a running label early. Pressing the other button replaces what's left of it.
+  - The chosen duration is remembered per browser.
+- Who can use it (admins only, everyone, or admins plus chosen users) is set in LD2410 Tuner: Configure → **Labelling from room pages**.
+- Without the tuner, with an older tuner, in rooms without its radars, or for users the tuner doesn't allow, nothing changes.
+- New setting: Configure → General settings → **Present / Empty labelling on room pages with LD2410 Tuner radars** (on by default).
+
+**After updating:** restart Home Assistant, then refresh the browser or app.
+
 ## 0.5.1
 
 - **Far fewer state changes and database writes.** The room average and total-power sensors now update at most every 30 seconds, combining everything in between. A power plug reporting every second used to mean a write every second; now it's at most 2 a minute. Values are rounded (temperature to 0.1, humidity and power to whole numbers), so steady readings don't write at all. Occupancy and lights still update instantly.

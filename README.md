@@ -70,7 +70,23 @@ These entities are deliberately not assigned to the room, so they never count th
 - Status strip at the top of room pages
 - Use the room averages as each room's temperature and humidity
 - Which badges to show, and the maximum per card (room tiles are small, so the default is 3)
+- Present / Empty labelling on room pages with LD2410 Tuner radars
 - Entities to ignore completely
+
+## Labelling rooms for LD2410 Tuner
+
+If [LD2410 Tuner](https://github.com/GarbledMess/ld2410_tuner) 1.47.0 or later is installed, rooms with its recording radars can be labelled **Present** or **Empty**. The tuner uses these labels to learn the radars' thresholds.
+
+On a room's page (tap into the room), a duration picker and Present / Empty buttons sit at the top, under the status strip. Room cards on the Overview are unchanged. While a label runs, its button lights up with a countdown.
+
+Pick a duration, then press Present or Empty:
+
+- **1m to 1h** labels the room from now for that long. Pressing the lit button stops it early; pressing the other button replaces what's left of it.
+- **−1m to −1h** labels the last few minutes, such as "the room was empty for the last 5 minutes". A running label keeps running.
+
+The duration you pick is remembered in that browser. Who may label is set in LD2410 Tuner under Configure → **Labelling from room pages**: admins only (the default), everyone, or admins plus users you choose.
+
+Without the tuner, with an older tuner, in rooms without its radars, or for users the tuner doesn't allow, nothing is shown. Turn it off under General settings.
 
 ## Extras for custom dashboards
 

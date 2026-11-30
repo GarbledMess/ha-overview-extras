@@ -1,7 +1,7 @@
 """Constants for Overview Extras."""
 
 DOMAIN = "overview_extras"
-VERSION = "0.5.1"
+VERSION = "0.6.0"
 
 URL_BASE = "/overview_extras"
 JS_FILE = "overview-extras.js"
@@ -14,6 +14,8 @@ CONF_BADGES = "badges"
 CONF_MAX_BADGES = "max_badges"
 CONF_POWER_EXCLUDE = "power_exclude"
 CONF_EXCLUDE_ENTITIES = "exclude_entities"
+# Present/Empty buttons on room cards, for rooms with LD2410 Tuner radars (needs that integration).
+CONF_QUICK_LABELS = "quick_labels"
 
 BADGE_OPTIONS = [
     "lights",
