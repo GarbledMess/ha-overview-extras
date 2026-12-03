@@ -10,7 +10,7 @@
  * No build step, no dependencies. Load as a dashboard resource (type: module).
  */
 
-const VERSION = "0.7.1";
+const VERSION = "0.7.2";
 
 /* ------------------------------------------------------------------------ */
 /* Constants                                                                 */
@@ -2182,6 +2182,7 @@ class OverviewExtrasFloorEntities extends HTMLElement {
     el.selector = selector;
     el.value = value;
     el.label = label;
+    el.required = false; // an empty list is fine; HA otherwise marks the picker with a *
     if (helper) el.helper = helper;
     el.addEventListener("value-changed", (ev) => {
       ev.stopPropagation(); // keep it away from the dialog's own handlers

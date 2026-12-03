@@ -95,11 +95,19 @@ async def test_floor_entities_from_configure(hass: HomeAssistant) -> None:
     assert result["type"] is FlowResultType.ABORT
     assert result["reason"] == "no_floors"
 
+    fr.async_get(hass).async_create("Upstairs", level=1)
     floor = fr.async_get(hass).async_create("Ground floor", level=0)
     hass.states.async_set("light.hall", "on")
     result = await hass.config_entries.options.async_init(entry.entry_id)
     result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "floor_entities"})
     assert result["type"] is FlowResultType.FORM
+    # HA's frontend shows an empty dialog for a required field it can't give a starting value, which
+    # it can't do for a floor selector. So the floor is a dropdown with a default, lowest floor first.
+    field = next(iter(result["data_schema"].schema))
+    assert field.default() == floor.floor_id
+    picker = result["data_schema"].schema[field].serialize()["selector"]
+    assert "select" in picker
+    assert [o["label"] for o in picker["select"]["options"]] == ["Ground floor", "Upstairs"]
     result = await hass.config_entries.options.async_configure(result["flow_id"], {"floor": floor.floor_id})
     assert result["type"] is FlowResultType.FORM
     assert result["step_id"] == "floor"

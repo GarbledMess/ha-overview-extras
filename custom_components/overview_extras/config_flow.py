@@ -20,11 +20,10 @@ from homeassistant.helpers.selector import (
     BooleanSelector,
     EntitySelector,
     EntitySelectorConfig,
-    FloorSelector,
-    FloorSelectorConfig,
     NumberSelector,
     NumberSelectorConfig,
     NumberSelectorMode,
+    SelectOptionDict,
     SelectSelector,
     SelectSelectorConfig,
     SelectSelectorMode,
@@ -142,14 +141,29 @@ class OverviewExtrasOptionsFlow(OptionsFlowWithReload):
 
     async def async_step_floor_entities(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Pick a floor."""
-        if not fr.async_get(self.hass).floors:
+        floors = sorted(
+            fr.async_get(self.hass).async_list_floors(),
+            key=lambda f: (f.level is None, f.level if f.level is not None else 0, f.name.lower()),
+        )
+        if not floors:
             return self.async_abort(reason="no_floors")
         if user_input is not None:
             self._floor_id = user_input["floor"]
             return await self.async_step_floor()
+        # A plain dropdown rather than FloorSelector: HA's frontend (2026.12) can't build the form's
+        # starting value for a required floor picker, and shows an empty dialog instead.
         return self.async_show_form(
             step_id="floor_entities",
-            data_schema=vol.Schema({vol.Required("floor"): FloorSelector(FloorSelectorConfig())}),
+            data_schema=vol.Schema(
+                {
+                    vol.Required("floor", default=floors[0].floor_id): SelectSelector(
+                        SelectSelectorConfig(
+                            options=[SelectOptionDict(value=f.floor_id, label=f.name) for f in floors],
+                            mode=SelectSelectorMode.DROPDOWN,
+                        )
+                    )
+                }
+            ),
         )
 
     async def async_step_floor(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
