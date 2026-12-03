@@ -5,12 +5,12 @@ from __future__ import annotations
 from homeassistant.components.sensor import SensorDeviceClass, SensorEntity, SensorStateClass
 from homeassistant.const import PERCENTAGE, UnitOfPower
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers import area_registry as ar
+from homeassistant.helpers import area_registry as ar, floor_registry as fr
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .const import CONF_SET_PRIMARY, CONF_UPDATE_INTERVAL, DEFAULT_UPDATE_INTERVAL, POWER_FACTORS
 from .entity import RoomSummaryEntity
-from .sources import selected_sources
+from .sources import floor_sources, selected_sources
 
 
 async def async_setup_entry(hass: HomeAssistant, entry, async_add_entities: AddEntitiesCallback) -> None:
@@ -28,6 +28,18 @@ async def async_setup_entry(hass: HomeAssistant, entry, async_add_entities: AddE
             entities.append(RoomPower(area_id, area.name, "power", "power", cats["power"]))
         if cats["lights"]:
             entities.append(RoomLightsOn(area_id, area.name, "lights", "lights on", cats["lights"]))
+    floor_reg = fr.async_get(hass)
+    for floor_id, cats in floor_sources(hass, dict(entry.options)).items():
+        if (floor := floor_reg.async_get_floor(floor_id)) is None:
+            continue
+        if cats["temperature"]:
+            entities.append(RoomAverage(floor_id, floor.name, "temperature", "temperature", cats["temperature"], entry, floor_id=floor_id))
+        if cats["humidity"]:
+            entities.append(RoomAverage(floor_id, floor.name, "humidity", "humidity", cats["humidity"], entry, floor_id=floor_id))
+        if cats["power"]:
+            entities.append(RoomPower(floor_id, floor.name, "power", "power", cats["power"], floor_id=floor_id))
+        if cats["lights"]:
+            entities.append(RoomLightsOn(floor_id, floor.name, "lights", "lights on", cats["lights"], floor_id=floor_id))
     for entity in entities:
         if not isinstance(entity, RoomLightsOn):
             entity.throttle = interval
@@ -44,8 +56,8 @@ class RoomAverage(_RoomSensor):
 
     _attr_state_class = SensorStateClass.MEASUREMENT
 
-    def __init__(self, area_id, area_name, category, label, sources, entry) -> None:
-        super().__init__(area_id, area_name, category, f"average {label}", sources)
+    def __init__(self, area_id, area_name, category, label, sources, entry, floor_id=None) -> None:
+        super().__init__(area_id, area_name, category, f"average {label}", sources, floor_id)
         self._entry = entry
         self._attr_device_class = SensorDeviceClass.TEMPERATURE if category == "temperature" else SensorDeviceClass.HUMIDITY
         self._attr_suggested_display_precision = 1 if category == "temperature" else 0
@@ -54,7 +66,7 @@ class RoomAverage(_RoomSensor):
 
     async def async_added_to_hass(self) -> None:
         await super().async_added_to_hass()
-        if self._entry.options.get(CONF_SET_PRIMARY, True):
+        if self._area_id and self._entry.options.get(CONF_SET_PRIMARY, True):
             # The area registry only accepts entities that already have a state, so wait one tick.
             self.hass.loop.call_soon(self._claim_area_primary)
 
@@ -98,8 +110,8 @@ class RoomPower(_RoomSensor):
     _attr_native_unit_of_measurement = UnitOfPower.WATT
     _attr_suggested_display_precision = 0
 
-    def __init__(self, area_id, area_name, category, label, sources) -> None:
-        super().__init__(area_id, area_name, category, f"total {label}", sources)
+    def __init__(self, area_id, area_name, category, label, sources, floor_id=None) -> None:
+        super().__init__(area_id, area_name, category, f"total {label}", sources, floor_id)
 
     def _recompute(self) -> None:
         total, count = 0.0, 0

@@ -130,6 +130,25 @@
   ent("person.jack", null, "home", { name: "Jack" });
   ent("weather.home", null, "sunny", { name: "Home", temperature: 12 });
   ent("switch.christmas_lights", null, "off", { name: "Christmas Lights" });
+  // Tied straight to floors (no room): stairs light on the first floor; an attic floor with no rooms.
+  ent("light.stairs", null, "on", { name: "First floor Stairs Light" });
+  ent("fan.attic", null, "off", { name: "Attic Extractor" });
+  // The integration's floor summaries (what it creates from the rooms on each floor)
+  for (const [f, occ, t, h, l, w] of [["ground", "on", "21.0", "45", "2", "2093"], ["first", "on", "20.5", "51", "3", "143"]]) {
+    ent(`binary_sensor.overview_extras_floor_${f}_presence`, null, occ, { device_class: "occupancy" }, 3, { platform: "overview_extras" });
+    ent(`sensor.overview_extras_floor_${f}_temperature`, null, t, { device_class: "temperature", unit_of_measurement: "°C" }, 3, { platform: "overview_extras" });
+    ent(`sensor.overview_extras_floor_${f}_humidity`, null, h, { device_class: "humidity", unit_of_measurement: "%" }, 3, { platform: "overview_extras" });
+    ent(`sensor.overview_extras_floor_${f}_lights`, null, l, {}, 3, { platform: "overview_extras" });
+    ent(`sensor.overview_extras_floor_${f}_power`, null, w, { device_class: "power", unit_of_measurement: "W" }, 3, { platform: "overview_extras" });
+  }
+  // Living room devices (for the device sections on the room page)
+  D["dev_tv"] = { id: "dev_tv", area_id: "living_room", name: "Living Room TV" };
+  E["media_player.living_tv"].device_id = "dev_tv"; E["sensor.tv_power"].device_id = "dev_tv";
+  D["dev_console"] = { id: "dev_console", area_id: "living_room", name: "Living Room Console" };
+  E["sensor.console_power"].device_id = "dev_console";
+  S["sensor.tv_power"].attributes.friendly_name = "Living Room TV Power";
+  S["sensor.console_power"].attributes.friendly_name = "Living Room Console Power";
+  S["sensor.living_temp"].attributes.friendly_name = "Living Room Temperature";
 
   window.mockHass = {
     states: S, entities: E, devices: D,
@@ -141,7 +160,8 @@
       bathroom: { area_id: "bathroom", name: "Bathroom", icon: "mdi:shower", floor_id: "first", temperature_entity_id: "sensor.bathroom_temp" },
       office: { area_id: "office", name: "Office", icon: "mdi:desk", floor_id: "first" },
     },
-    floors: { ground: { floor_id: "ground", name: "Ground floor", level: 0 }, first: { floor_id: "first", name: "First floor", level: 1 } },
+    floors: { ground: { floor_id: "ground", name: "Ground floor", level: 0 }, first: { floor_id: "first", name: "First floor", level: 1 }, attic: { floor_id: "attic", name: "Attic", level: 2 } },
+    formatEntityName(st, name) { return typeof name === "string" ? name : st.attributes.friendly_name; },
     config: { unit_system: { temperature: "°C" }, state: "RUNNING" },
     themes: { darkMode: false },
     calls: [],
@@ -153,6 +173,8 @@
       : msg.type.startsWith("ld2410_tuner/") ? window.mockTuner(msg)
       // As if the user unticked the console's power plug in Configure -> Room sources -> Living Room.
       : msg.type === "overview_extras/sources" ? { excluded: { living_room: { power: ["sensor.console_power"] } } }
+      : msg.type === "overview_extras/arrangement" ? { areas: JSON.parse(localStorage.getItem("oe-layout") || "{}"), floor_entities: { first: ["light.stairs"], attic: ["fan.attic"] } }
+      : msg.type === "overview_extras/set_area_layout" ? (() => { const a = JSON.parse(localStorage.getItem("oe-layout") || "{}"); if (msg.layout) a[msg.area_id] = msg.layout; else delete a[msg.area_id]; localStorage.setItem("oe-layout", JSON.stringify(a)); window.mockHass.calls.push({ ws: msg }); return { areas: a }; })()
       : null,
     localize: () => "",
   };
@@ -186,15 +208,31 @@
   };
   class HomeOverview extends HTMLElement {
     static async generate(config, hass) {
-      const sections = Object.values(hass.floors).map((f) => ({ type: "grid", column_span: 3, cards: [
+      // Like HA, floors without rooms get no section.
+      const sections = Object.values(hass.floors).filter((f) => Object.values(hass.areas).some((a) => a.floor_id === f.floor_id)).map((f) => ({ type: "grid", column_span: 3, cards: [
         { type: "heading", heading: f.name },
         ...Object.values(hass.areas).filter((a) => a.floor_id === f.floor_id).map((a) => areaCardUpstream(a.area_id)),
       ]}));
       return { type: "sections", max_columns: 3, sections };
     }
   }
+  /* Shaped like HA 2026.12's room page: category sections (with icons), a divider, then a section per device. */
   class HomeArea extends HTMLElement {
-    static async generate(config) { return { type: "sections", max_columns: 2, sections: [{ type: "grid", cards: [{ type: "heading", heading: "Lights" }] }] }; }
+    static async generate(config, hass) {
+      const ids = Object.values(hass.entities).filter((e) => (e.area_id || hass.devices[e.device_id]?.area_id) === config.area).map((e) => e.entity_id);
+      const tile = (id) => ({ type: "tile", entity: id });
+      const sections = [];
+      const lights = ids.filter((i) => i.startsWith("light."));
+      if (lights.length) sections.push({ type: "grid", cards: [{ type: "heading", heading: "Lights", icon: "mdi:lamps" }, ...lights.map(tile)] });
+      const media = ids.filter((i) => i.startsWith("media_player."));
+      if (media.length) sections.push({ type: "grid", cards: [{ type: "heading", heading: "Media players", icon: "mdi:multimedia" }, ...media.map(tile)] });
+      const rest = ids.filter((i) => !lights.includes(i) && !media.includes(i));
+      const byDev = {};
+      for (const i of rest) (byDev[hass.entities[i].device_id || "unassigned"] ??= []).push(i);
+      const devSecs = Object.entries(byDev).map(([d, list]) => ({ type: "grid", cards: [{ type: "heading", heading: hass.devices[d]?.name || "Others" }, ...list.map((i) => ({ ...tile(i), name: { type: "entity" } }))] }));
+      if (devSecs.length) sections.push({ type: "grid", column_span: 3, cards: [{ type: "heading", heading_style: "subtitle", heading: "" }] }, ...devSecs);
+      return { type: "sections", max_columns: 3, sections };
+    }
   }
   class HomeDashboard extends HTMLElement {
     static async generate(config, hass) {
@@ -220,7 +258,22 @@
 
   async function renderCard(cfg, parent, cols) {
     if (cfg.type === "heading") {
-      const h = document.createElement("h2"); h.textContent = cfg.heading; h.style.gridColumn = `span ${cols}`; parent.appendChild(h); return;
+      const h = document.createElement("h2"); h.textContent = cfg.heading; h.style.gridColumn = `span ${cols}`;
+      // Heading badges, roughly as HA draws them (visibility conditions ignored here).
+      for (const b of cfg.badges || []) {
+        const st = hass.states[b.entity]; if (!st) continue;
+        const sp = document.createElement("span"); sp.className = "hbadge";
+        sp.style.cssText = "margin-left:10px;font-size:12px;padding:2px 8px;border-radius:10px;border:1px solid var(--divider-color);color:var(--primary-text-color)";
+        sp.textContent = b.entity.includes("presence") ? (st.state === "on" ? "● occupied" : "○ clear") : `${b.entity.split("_").pop()}: ${st.state}${st.attributes.unit_of_measurement || ""}`;
+        h.appendChild(sp);
+      }
+      parent.appendChild(h); return;
+    }
+    if (cfg.type === "tile") {
+      const t = document.createElement("ha-card"); t.className = "tile"; t.dataset.entity = cfg.entity;
+      const st = hass.states[cfg.entity];
+      t.innerHTML = `<div style="padding:10px 12px;font-size:14px"><b>${hass.formatEntityName(st, cfg.name)}</b><div style="font-size:12px;color:var(--secondary-text-color)">${st.state}</div></div>`;
+      t.style.gridColumn = `span ${Math.min(cols, Math.max(4, Math.round(cols / 4)))}`; parent.appendChild(t); return;
     }
     if (!cfg.type.startsWith("custom:")) return;
     const el = document.createElement(cfg.type.slice(7));

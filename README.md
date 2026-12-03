@@ -21,6 +21,21 @@ It doesn't replace or copy the Overview. Home Assistant still builds its own Ove
 
 Each **room page** also gets a status strip at the top. For example: "2/3 on · Occupied (or Clear · 12m ago) · 186 W · → 20° · Window · Planet Earth III · ⚠ Leak · 🪫 1".
 
+On **room pages**, device names leave out the room's name, so "Kitchen Ceiling Light" shows as "Ceiling Light" in the Kitchen. Device section headings get the same treatment.
+
+### Rearranging a room page
+
+Admins get a **Rearrange** button at the top of each room page. It opens a list of the page's sections (Lights, Climate, each device...) and the devices in them. Drag them by the handle, or use the arrows, then press **Save**. The page reloads in the new order, and everyone sees it. **Reset** goes back to Home Assistant's own order. Anything new that turns up in the room later is added after the things you've arranged.
+
+### Floors
+
+Each floor's heading on the Overview gets status badges for the whole floor: presence (occupied if any room on it is), average temperature and humidity, lights on (only while any are) and total power. They come from these entities, which you can also use in automations:
+
+- `binary_sensor.overview_extras_floor_<floor>_presence`
+- `sensor.overview_extras_floor_<floor>_temperature`, `..._humidity`, `..._power`, `..._lights`
+
+Home Assistant only ties *rooms* to floors. Overview Extras also lets you tie **entities** straight to a floor, for things that belong to the whole floor rather than one room, such as a stairs light or a whole-floor thermostat. Open the floor's settings (Settings → Areas, labels & zones → the floor's ⋮ → **Edit floor**) and pick them under **Entities on this floor**. They save straight away. You can also use Configure → **Floor entities**. They're shown under the floor on the Overview, after its rooms, and they count towards the floor's status badges. A floor with no rooms gets a section of its own.
+
 Everything populates from your areas, devices and entities. An entity belongs to a room if it, or its device, is assigned to that area. Hidden, diagnostic and config entities are ignored.
 
 ## Install
@@ -34,7 +49,7 @@ To remove it, delete the integration under Devices & services.
 
 ## Settings
 
-Go to Settings → Devices & services → Overview Extras → **Configure**. It has two screens: **Room sources** and **General settings**. Press **Save and close** when you're done, then refresh the browser or app.
+Go to Settings → Devices & services → Overview Extras → **Configure**. It has three screens: **Room sources**, **Floor entities** and **General settings**. Press **Save and close** when you're done, then refresh the browser or app.
 
 ### Room sources
 
@@ -68,6 +83,9 @@ These entities are deliberately not assigned to the room, so they never count th
 - Show total room power
 - Use occupancy and presence sensors for the presence icon
 - Status strip at the top of room pages
+- Leave the room's name out of device names on room pages
+- Rearrange button on room pages
+- Status badges on each floor of the Overview
 - Use the room averages as each room's temperature and humidity
 - Which badges to show, and the maximum per card (room tiles are small, so the default is 3)
 - Present / Empty labelling on room pages with LD2410 Tuner radars
@@ -104,7 +122,7 @@ Once installed, these are also available everywhere:
   - Room pages get the status strip.
 - If a future HA release renames those internals, nothing is changed and you get the plain Overview. It never breaks it.
 
-Tested against Home Assistant 2026.2. The integration tests run against HA 2026.2.3 and cover setup, page injection, settings, room sources, averages, automatic pickup of new entities and removal. The frontend was checked against build 20260128.
+Tested against Home Assistant 2026.2. Version 0.7.0's room page and floor changes were checked against the frontend shipped with 2026.12 (build 20261125.4). The integration tests run against HA 2026.2.3 and cover setup, page injection, settings, room sources, averages, automatic pickup of new entities and removal. The frontend was checked against build 20260128.
 
 ## Development
 

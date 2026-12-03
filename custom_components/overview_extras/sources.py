@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers import device_registry as dr, entity_registry as er
+from homeassistant.helpers import area_registry as ar, device_registry as dr, entity_registry as er, floor_registry as fr
 
-from .const import CATEGORIES, CONF_SOURCES_EXCLUDED, DOMAIN, PRESENCE_CLASSES
+from .const import CATEGORIES, CONF_FLOOR_ENTITIES, CONF_SOURCES_EXCLUDED, DOMAIN, PRESENCE_CLASSES
 
 
 def _category(hass: HomeAssistant, entry: er.RegistryEntry) -> str | None:
@@ -47,6 +47,41 @@ def candidates_by_area(hass: HomeAssistant) -> dict[str, dict[str, list[str]]]:
     for cats in out.values():
         for ids in cats.values():
             ids.sort()
+    return out
+
+
+def _category_of(hass: HomeAssistant, entity_id: str) -> str | None:
+    """Category of any entity, in the registry or not."""
+    if (entry := er.async_get(hass).async_get(entity_id)) is not None:
+        return None if entry.platform == DOMAIN else _category(hass, entry)
+    domain = entity_id.partition(".")[0]
+    if domain == "light":
+        return "lights"
+    state = hass.states.get(entity_id)
+    device_class = state.attributes.get("device_class") if state else None
+    if domain == "sensor" and device_class in ("temperature", "humidity", "power"):
+        return device_class
+    if domain == "binary_sensor" and device_class in PRESENCE_CLASSES:
+        return "presence"
+    return None
+
+
+def floor_sources(hass: HomeAssistant, options: dict) -> dict[str, dict[str, list[str]]]:
+    """Per floor: its rooms' chosen sources plus the entities tied to the floor itself."""
+    rooms = selected_sources(hass, options)
+    floor_entities = options.get(CONF_FLOOR_ENTITIES, {})
+    out: dict[str, dict[str, list[str]]] = {}
+    for floor in fr.async_get(hass).async_list_floors():
+        cats: dict[str, set[str]] = {c: set() for c in CATEGORIES}
+        for area in ar.async_get(hass).async_list_areas():
+            if area.floor_id == floor.floor_id:
+                for cat, ids in rooms.get(area.id, {}).items():
+                    cats[cat].update(ids)
+        for entity_id in floor_entities.get(floor.floor_id, []):
+            if (cat := _category_of(hass, entity_id)) is not None:
+                cats[cat].add(entity_id)
+        if any(cats.values()):
+            out[floor.floor_id] = {c: sorted(ids) for c, ids in cats.items()}
     return out
 
 

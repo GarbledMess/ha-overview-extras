@@ -1,7 +1,7 @@
 """Constants for Overview Extras."""
 
 DOMAIN = "overview_extras"
-VERSION = "0.6.0"
+VERSION = "0.7.0"
 
 URL_BASE = "/overview_extras"
 JS_FILE = "overview-extras.js"
@@ -44,3 +44,16 @@ PLATFORMS = ["sensor", "binary_sensor"]
 
 CONF_UPDATE_INTERVAL = "update_interval"
 DEFAULT_UPDATE_INTERVAL = 30  # seconds between updates of the averaged/totalled room sensors
+
+# Room pages: drop the room's name from device names ("Kitchen Light" -> "Light").
+CONF_STRIP_NAMES = "strip_names"
+# Room pages: a Rearrange button for the order of sections and devices (admins only).
+CONF_ARRANGE = "arrange"
+# Entities tied straight to a floor (HA itself only ties areas to floors): {floor_id: [entity_id]}.
+CONF_FLOOR_ENTITIES = "floor_entities"
+# Overview: status badges on each floor's heading (presence, average temperature...).
+CONF_FLOOR_STATUS = "floor_status"
+
+# Saved device order per room, in .storage (changes often; doesn't need a reload).
+LAYOUT_STORAGE_KEY = f"{DOMAIN}.layout"
+LAYOUT_STORAGE_VERSION = 1

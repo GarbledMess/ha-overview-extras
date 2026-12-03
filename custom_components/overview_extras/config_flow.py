@@ -13,13 +13,15 @@ from homeassistant.config_entries import (
     OptionsFlowWithReload,
 )
 from homeassistant.core import callback
-from homeassistant.helpers import area_registry as ar
+from homeassistant.helpers import area_registry as ar, floor_registry as fr
 from homeassistant.helpers.selector import (
     AreaSelector,
     AreaSelectorConfig,
     BooleanSelector,
     EntitySelector,
     EntitySelectorConfig,
+    FloorSelector,
+    FloorSelectorConfig,
     NumberSelector,
     NumberSelectorConfig,
     NumberSelectorMode,
@@ -32,8 +34,11 @@ from .sources import apply_selection, candidates_by_area
 from .const import (
     BADGE_OPTIONS,
     CONF_AREA_STRIP,
+    CONF_ARRANGE,
     CONF_BADGES,
     CONF_EXCLUDE_ENTITIES,
+    CONF_FLOOR_ENTITIES,
+    CONF_FLOOR_STATUS,
     CONF_MAX_BADGES,
     CONF_QUICK_LABELS,
     CONF_SHOW_GLOW,
@@ -43,6 +48,7 @@ from .const import (
     CONF_UPDATE_INTERVAL,
     DEFAULT_UPDATE_INTERVAL,
     CONF_SOURCES_EXCLUDED,
+    CONF_STRIP_NAMES,
     CATEGORIES,
     DEFAULT_BADGES,
     DEFAULT_MAX_BADGES,
@@ -76,6 +82,7 @@ class OverviewExtrasOptionsFlow(OptionsFlowWithReload):
     def __init__(self) -> None:
         self._options: dict[str, Any] | None = None
         self._area_id: str | None = None
+        self._floor_id: str | None = None
 
     @property
     def _opts(self) -> dict[str, Any]:
@@ -85,7 +92,7 @@ class OverviewExtrasOptionsFlow(OptionsFlowWithReload):
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Choose what to change."""
-        return self.async_show_menu(step_id="init", menu_options=["room_sources", "settings", "save"])
+        return self.async_show_menu(step_id="init", menu_options=["room_sources", "floor_entities", "settings", "save"])
 
     async def async_step_save(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         return self.async_create_entry(data=self._opts)
@@ -130,6 +137,38 @@ class OverviewExtrasOptionsFlow(OptionsFlowWithReload):
             description_placeholders={"area": name},
         )
 
+    # ---- Floor entities -----------------------------------------------------
+
+    async def async_step_floor_entities(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """Pick a floor."""
+        if not fr.async_get(self.hass).floors:
+            return self.async_abort(reason="no_floors")
+        if user_input is not None:
+            self._floor_id = user_input["floor"]
+            return await self.async_step_floor()
+        return self.async_show_form(
+            step_id="floor_entities",
+            data_schema=vol.Schema({vol.Required("floor"): FloorSelector(FloorSelectorConfig())}),
+        )
+
+    async def async_step_floor(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """Choose the entities shown on this floor of the Overview."""
+        from . import set_floor_entities  # avoid an import cycle at module load
+
+        floor_id = self._floor_id
+        if user_input is not None:
+            self._options = set_floor_entities(self._opts, floor_id, user_input.get("entities", []))
+            return await self.async_step_init()
+        floor = fr.async_get(self.hass).async_get_floor(floor_id)
+        current = self._opts.get(CONF_FLOOR_ENTITIES, {}).get(floor_id, [])
+        return self.async_show_form(
+            step_id="floor",
+            data_schema=vol.Schema(
+                {vol.Optional("entities", default=current): EntitySelector(EntitySelectorConfig(multiple=True))}
+            ),
+            description_placeholders={"floor": floor.name if floor else floor_id},
+        )
+
     # ---- General settings ---------------------------------------------------
 
     async def async_step_settings(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
@@ -145,6 +184,9 @@ class OverviewExtrasOptionsFlow(OptionsFlowWithReload):
                 vol.Optional(CONF_SHOW_POWER, default=o.get(CONF_SHOW_POWER, True)): BooleanSelector(),
                 vol.Optional(CONF_SHOW_PRESENCE, default=o.get(CONF_SHOW_PRESENCE, True)): BooleanSelector(),
                 vol.Optional(CONF_AREA_STRIP, default=o.get(CONF_AREA_STRIP, True)): BooleanSelector(),
+                vol.Optional(CONF_STRIP_NAMES, default=o.get(CONF_STRIP_NAMES, True)): BooleanSelector(),
+                vol.Optional(CONF_ARRANGE, default=o.get(CONF_ARRANGE, True)): BooleanSelector(),
+                vol.Optional(CONF_FLOOR_STATUS, default=o.get(CONF_FLOOR_STATUS, True)): BooleanSelector(),
                 vol.Optional(CONF_QUICK_LABELS, default=o.get(CONF_QUICK_LABELS, True)): BooleanSelector(),
                 vol.Optional(CONF_SET_PRIMARY, default=o.get(CONF_SET_PRIMARY, True)): BooleanSelector(),
                 vol.Optional(CONF_UPDATE_INTERVAL, default=o.get(CONF_UPDATE_INTERVAL, DEFAULT_UPDATE_INTERVAL)): NumberSelector(
