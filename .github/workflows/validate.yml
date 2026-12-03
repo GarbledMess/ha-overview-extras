@@ -11,7 +11,9 @@ jobs:
       - uses: hacs/action@main
         with:
           category: integration
-          ignore: brands
+          # Custom-repository install only: this is not published to the HACS store,
+          # so the store-listing checks (brands, topics, description) are skipped.
+          ignore: brands topics description
   hassfest:
     runs-on: ubuntu-latest
     steps:
