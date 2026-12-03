@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <defs>
+    <linearGradient id="house" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2fb6f5"/>
+      <stop offset="1" stop-color="#0d8bd1"/>
+    </linearGradient>
+  </defs>
+  <!-- House -->
+  <path d="M128 22 L238 112 Q246 119 238 124 L224 124 L224 220 Q224 234 210 234 L46 234 Q32 234 32 220 L32 124 L18 124 Q10 119 18 112 Z" fill="url(#house)"/>
+  <!-- Room tiles: the Overview's room cards -->
+  <rect x="62" y="132" width="56" height="40" rx="9" fill="#ffffff" opacity="0.95"/>
+  <rect x="138" y="132" width="56" height="40" rx="9" fill="#ffffff" opacity="0.95"/>
+  <rect x="62" y="182" width="56" height="34" rx="9" fill="#ffffff" opacity="0.95"/>
+  <rect x="138" y="182" width="56" height="34" rx="9" fill="#ffffff" opacity="0.95"/>
+  <!-- Extras: lights on, presence, power -->
+  <circle cx="108" cy="142" r="7" fill="#ffc107"/>
+  <circle cx="184" cy="142" r="7" fill="#4caf50"/>
+  <circle cx="108" cy="192" r="7" fill="#2196f3"/>
+  <!-- Plus badge -->
+  <circle cx="200" cy="66" r="40" fill="#ffc107" stroke="#ffffff" stroke-width="8"/>
+  <path d="M200 46 V86 M180 66 H220" stroke="#ffffff" stroke-width="12" stroke-linecap="round"/>
+</svg>
