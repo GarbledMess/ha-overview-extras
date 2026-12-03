@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.1
+
+- **Integration icon.** Overview Extras now has its own icon in Settings → Devices & services (Home Assistant 2026.3 and later).
+
+**After updating:** restart Home Assistant, then refresh the browser or app.
+
 ## 0.7.0
 
 - **Shorter names on room pages.** The room's name is left out of device names and device section headings, so "Kitchen Ceiling Light" shows as "Ceiling Light" in the Kitchen, and "LivingRoomLamp" as "Lamp" in the Living Room. Turn it off under General settings.
