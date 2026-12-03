@@ -18,6 +18,7 @@
         "description": "Changes apply after you save and refresh the browser or app.",
         "menu_options": {
           "room_sources": "Room sources",
+          "floor_entities": "Floors",
           "settings": "General settings",
           "save": "Save and close"
         }
@@ -53,18 +54,44 @@
           "exclude_entities": "Entities to ignore completely",
           "set_primary": "Use the room averages as each room's temperature and humidity",
           "update_interval": "How often room averages and power totals update",
-          "quick_labels": "Present / Empty labelling on room pages with LD2410 Tuner radars"
+          "quick_labels": "Present / Empty labelling on room pages with LD2410 Tuner radars",
+          "strip_names": "Leave the room's name out of device names on room pages",
+          "arrange": "Rearrange button on room pages",
+          "floor_status": "Status badges on each floor of the Overview"
         },
         "data_description": {
           "max_badges": "Room cards are small; extra badges are dropped.",
           "set_primary": "Only fills rooms where you haven't chosen a temperature or humidity sensor yourself in the room's settings.",
           "update_interval": "In seconds. Changes in between are combined into one update, which keeps database writes down. Occupancy and lights always update immediately.",
-          "quick_labels": "Needs LD2410 Tuner 1.47 or later. Shown at the top of the room's page. Who may use it is set in LD2410 Tuner's own settings."
+          "quick_labels": "Needs LD2410 Tuner 1.47 or later. Shown at the top of the room's page. Who may use it is set in LD2410 Tuner's own settings.",
+          "strip_names": "For example, \"Kitchen Ceiling Light\" shows as \"Ceiling Light\" in the Kitchen. Entities on a floor leave out the floor's name the same way.",
+          "arrange": "Admins get a Rearrange button at the top of each room page, to change the order of its sections and devices.",
+          "floor_status": "Presence, average temperature and humidity, lights on and total power for the whole floor, next to its name."
+        }
+      },
+      "floor_entities": {
+        "title": "Floors",
+        "description": "Pick a floor. Each floor's status badges (presence, average temperature and humidity, lights on, total power) automatically use every matching sensor in its rooms, including new ones. On the next screen you can remove any you don't want, and tie entities straight to the floor, such as stairs lights or a thermostat for the whole floor. Tied entities show under that floor on the Overview. You can also change all of this in the floor's own settings (Settings → Areas, labels & zones → the floor's ⋮ → Edit floor).",
+        "data": {
+          "floor": "Floor"
+        }
+      },
+      "floor": {
+        "title": "{floor}",
+        "description": "Everything on {floor} is included in its status badges by default, and new sensors join automatically. Remove any you don't want.",
+        "data": {
+          "entities": "Entities tied to this floor (shown under it on the Overview)",
+          "temperature": "Temperature (averaged)",
+          "humidity": "Humidity (averaged)",
+          "power": "Power (totalled)",
+          "presence": "Presence (occupied if any is on)",
+          "lights": "Lights (counted)"
         }
       }
     },
     "abort": {
-      "no_sources": "{area} has no temperature, humidity, power, presence or light entities yet."
+      "no_sources": "{area} has no temperature, humidity, power, presence or light entities yet.",
+      "no_floors": "You don't have any floors yet. Add them under Settings → Areas, labels & zones."
     }
   },
   "selector": {

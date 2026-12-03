@@ -25,19 +25,24 @@ class RoomSummaryEntity(Entity):
     # into a database write every second.
     throttle: float = 0
 
-    def __init__(self, area_id: str, area_name: str, category: str, label: str, sources: list[str]) -> None:
-        self._area_id = area_id
+    def __init__(self, area_id: str, area_name: str, category: str, label: str, sources: list[str], floor_id: str | None = None) -> None:
+        # A floor's summary covers all its rooms plus the entities tied to the floor itself.
+        self._area_id = None if floor_id else area_id
+        self._floor_id = floor_id
+        key = f"floor_{floor_id}" if floor_id else area_id
         self._category = category
         self._sources = sources
-        self._attr_unique_id = f"{area_id}_{category}"
+        self._attr_unique_id = f"{key}_{category}"
         self._attr_name = f"{area_name} {label}"
-        self.entity_id = f"{self._platform_domain()}.{DOMAIN}_{area_id}_{category}"
+        self.entity_id = f"{self._platform_domain()}.{DOMAIN}_{key}_{category}"
 
     def _platform_domain(self) -> str:
         raise NotImplementedError
 
     @property
     def extra_state_attributes(self) -> dict:
+        if self._floor_id:
+            return {"floor_id": self._floor_id, "sources": self._sources}
         return {"area_id": self._area_id, "sources": self._sources}
 
     async def async_added_to_hass(self) -> None:

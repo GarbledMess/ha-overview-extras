@@ -10,7 +10,7 @@
  * No build step, no dependencies. Load as a dashboard resource (type: module).
  */
 
-const VERSION = "0.6.0";
+const VERSION = "0.7.0";
 
 /* ------------------------------------------------------------------------ */
 /* Constants                                                                 */
@@ -474,21 +474,26 @@ class QuickLabelController {
 /* ------------------------------------------------------------------------ */
 
 // Colours come from HA's own state colour tokens (so themes apply), with HA's palette as fallback.
+/** Colours of the extras, shared by the room cards, the room strip and the floor badges. */
+const EA_COLORS = {
+  light: "var(--state-light-active-color, var(--amber-color, #ffc107))",
+  presence: "var(--state-binary_sensor-occupancy-on-color, var(--state-binary_sensor-active-color, var(--amber-color, #ffc107)))",
+  power: "var(--energy-grid-consumption-color, var(--blue-color, #2196f3))",
+  opening: "var(--state-binary_sensor-opening-on-color, var(--state-binary_sensor-active-color, var(--amber-color, #ffc107)))",
+  lock: "var(--state-lock-unlocked-color, var(--red-color, #f44336))",
+  media: "var(--state-media_player-active-color, var(--light-blue-color, #03a9f4))",
+  heat: "var(--state-climate-heat-color, var(--deep-orange-color, #ff6f22))",
+  cool: "var(--state-climate-cool-color, var(--blue-color, #2196f3))",
+  fan: "var(--state-fan-active-color, var(--cyan-color, #00bcd4))",
+  cover: "var(--state-cover-active-color, var(--purple-color, #926bc7))",
+  alert: "var(--error-color, #db4437)",
+  battery: "var(--state-sensor-battery-low-color, var(--red-color, #f44336))",
+  neutral: "var(--state-icon-color, var(--secondary-text-color))",
+};
+
 const VARS_CSS = `
   :host {
-    --ea-light-color: var(--state-light-active-color, var(--amber-color, #ffc107));
-    --ea-presence-color: var(--state-binary_sensor-occupancy-on-color, var(--state-binary_sensor-active-color, var(--amber-color, #ffc107)));
-    --ea-power-color: var(--energy-grid-consumption-color, var(--blue-color, #2196f3));
-    --ea-opening-color: var(--state-binary_sensor-opening-on-color, var(--state-binary_sensor-active-color, var(--amber-color, #ffc107)));
-    --ea-lock-color: var(--state-lock-unlocked-color, var(--red-color, #f44336));
-    --ea-media-color: var(--state-media_player-active-color, var(--light-blue-color, #03a9f4));
-    --ea-heat-color: var(--state-climate-heat-color, var(--deep-orange-color, #ff6f22));
-    --ea-cool-color: var(--state-climate-cool-color, var(--blue-color, #2196f3));
-    --ea-fan-color: var(--state-fan-active-color, var(--cyan-color, #00bcd4));
-    --ea-cover-color: var(--state-cover-active-color, var(--purple-color, #926bc7));
-    --ea-alert-color: var(--error-color, #db4437);
-    --ea-battery-color: var(--state-sensor-battery-low-color, var(--red-color, #f44336));
-    --ea-neutral-color: var(--state-icon-color, var(--secondary-text-color));
+${Object.entries(EA_COLORS).map(([k, v]) => `    --ea-${k}-color: ${v};`).join("\n")}
     display: block;
   }
 `;
@@ -827,6 +832,11 @@ class EABaseCard extends HTMLElement {
   }
   _onClick(ev) {
     if (this._ql?.handle(ev)) return;
+    if (ev.composedPath().some((n) => n.dataset?.arrange !== undefined)) {
+      ev.stopPropagation();
+      openArrangeDialog(this._hass, this._config?.area);
+      return;
+    }
     const chipEl = ev.composedPath().find((n) => n.dataset && n.dataset.chip !== undefined);
     if (chipEl) {
       ev.stopPropagation();
@@ -1065,13 +1075,28 @@ class EnhancedAreaCard extends EABaseCard {
       // "Strip" mode: the chips, then the label controls, at the top of area pages.
       // `quick_label_only`: just the label controls (the strip is switched off).
       const strip = cfg.quick_label_only ? "" : `<div class="chips">${chipsHtml(chips)}</div>`;
+      const arrange = cfg.arrange
+        ? `<button type="button" class="arrange" data-arrange title="Change the order of this room's sections and devices"><ha-icon icon="mdi:swap-vertical"></ha-icon><span>Rearrange</span></button>`
+        : "";
       this.shadowRoot.innerHTML = `
         <style>${VARS_CSS}${CHIP_CSS}${QL_CSS}
-          .chips + .qlslot { margin-top: 8px; }
+          .top { display: flex; align-items: flex-start; gap: 8px; }
+          .top .chips { flex: 1; min-width: 0; }
+          .top:not(:has(.chips)) { justify-content: flex-end; }
+          .arrange {
+            flex: none; margin-left: auto; display: inline-flex; align-items: center; gap: 4px; height: 32px; padding: 0 12px;
+            border: none; border-radius: 16px; font-family: inherit; cursor: pointer;
+            font-size: var(--ha-font-size-s, 12px); font-weight: var(--ha-font-weight-medium, 500);
+            color: var(--primary-text-color); background: color-mix(in srgb, var(--primary-text-color) 8%, transparent);
+            -webkit-tap-highlight-color: transparent;
+          }
+          .arrange ha-icon { --mdc-icon-size: 16px; }
+          .arrange:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 1px; }
+          .top + .qlslot { margin-top: 8px; }
           .qlslot { max-width: 360px; }
           .qlslot:empty { display: none; }
         </style>
-        ${strip}
+        ${strip || arrange ? `<div class="top">${strip}${arrange}</div>` : ""}
         <div class="qlslot"></div>`;
       this._qlRender();
       return;
@@ -1435,6 +1460,9 @@ function globalOptions() {
         power_exclude: list("power_exclude") || [],
         exclude_entities: list("exclude_entities") || [],
         area_strip: bool("area_strip"),
+        strip_names: bool("strip_names"),
+        arrange: bool("arrange"),
+        floor_status: bool("floor_status"),
       };
     }
   } catch (e) {
@@ -1475,6 +1503,437 @@ async function fetchSources(hass) {
   }
 }
 
+/* ------------------------------------------------------------------------ */
+/* Names without the room (or floor) in them                                 */
+/* ------------------------------------------------------------------------ */
+
+const SEP = "\\s\\-–—:·|/,_";
+const escRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const isSep = (c) => c === undefined || new RegExp(`[${SEP}()]`, "u").test(c);
+
+/**
+ * "Kitchen Ceiling Light" in the Kitchen -> "Ceiling Light". The place name must be whole
+ * word(s), written with spaces, separators or CamelCase: "LivingRoomLamp", "living_room_lamp"
+ * and "Living Room Lamp" all become "Lamp" in the Living Room, but "Kitchenette" stays.
+ * Returns null when nothing would be left ("Kitchen" in the Kitchen).
+ */
+function stripPlaceName(name, place) {
+  if (typeof name !== "string" || !name || !place) return name;
+  const words = place.trim().split(new RegExp(`[${SEP}]+`, "u")).filter(Boolean);
+  if (!words.length) return name;
+  const re = new RegExp(`${words.map(escRe).join(`[${SEP}]*`)}(?:'s|’s)?`, "giu");
+  let changed = false;
+  let out = name.replace(re, (match, offset, str) => {
+    const before = str[offset - 1];
+    const after = str[offset + match.length];
+    // Starts a word: at the start, after a separator, or a capital after lower case ("MyKitchen").
+    const startOk = isSep(before) || (/[\p{Ll}\d]/u.test(before) && /^\p{Lu}/u.test(match));
+    // Ends a word: at the end, before a separator, or before a capital ("KitchenLight").
+    // Not before a digit: "Bedroom1" is likely another room.
+    const endOk = isSep(after) || /\p{Lu}/u.test(after);
+    if (!startOk || !endOk) return match;
+    changed = true;
+    return isSep(before) || isSep(after) ? "" : " "; // "MyKitchenLight" -> "My Light"
+  });
+  if (!changed) return name;
+  out = out
+    .replace(/\(\s*\)/g, "")
+    .replace(/\s{2,}/g, " ")
+    .replace(new RegExp(`^[${SEP}]+|[${SEP}]+$`, "gu"), "")
+    .trim();
+  if (!out) return null;
+  // Keep a capital at the start: "Kitchen ceiling light" -> "Ceiling light".
+  if (/^\p{Lu}/u.test(name) && /^\p{Ll}/u.test(out)) out = out[0].toUpperCase() + out.slice(1);
+  return out;
+}
+
+/** The name HA would show for a card's entity, as plain text. */
+function displayName(hass, entityId, nameConfig) {
+  if (typeof nameConfig === "string") return nameConfig;
+  const st = hass.states?.[entityId];
+  if (!st) return undefined;
+  try {
+    if (typeof hass.formatEntityName === "function") return hass.formatEntityName(st, nameConfig);
+  } catch (e) {
+    /* older HA */
+  }
+  return st.attributes?.friendly_name;
+}
+
+/** A tile/entity card with the place's name taken out of its name (untouched if there's nothing to take). */
+function withoutPlaceName(hass, card, place) {
+  if (!card?.entity || !place) return card;
+  const full = displayName(hass, card.entity, card.name);
+  const short = stripPlaceName(full, place);
+  return short && short !== full ? { ...card, name: short } : card;
+}
+
+/* ------------------------------------------------------------------------ */
+/* Saved arrangement: device order per room, entities per floor              */
+/* ------------------------------------------------------------------------ */
+
+let _arrangement = null;
+
+/** {areas: {area_id: {sections:[key], cards:{key:[entity_id]}}}, floor_entities: {floor_id:[entity_id]}} */
+function fetchArrangement(hass) {
+  if (!_arrangement) {
+    _arrangement = hass
+      .callWS({ type: "overview_extras/arrangement" })
+      .then((r) => ({ areas: r?.areas || {}, floor_entities: r?.floor_entities || {} }))
+      .catch(() => ({ areas: {}, floor_entities: {} })); // integration not installed or older
+  }
+  return _arrangement;
+}
+const forgetArrangement = () => (_arrangement = null);
+
+/** The last room pages we generated, for the Rearrange dialog: area_id -> [{key, title, items:[{id, name}]}]. */
+const roomModels = new Map();
+
+const isSpacer = (sec) =>
+  sec?.column_span && sec.cards?.length === 1 && sec.cards[0].type === "heading" && sec.cards[0].heading_style === "subtitle" && !sec.cards[0].heading;
+
+/**
+ * A stable key for a room page section. HA's category sections (Lights, Climate, Scenes, ...)
+ * have a heading icon; device sections don't, and hold one device's entities.
+ */
+function sectionKey(hass, sec) {
+  const head = sec?.cards?.[0];
+  if (!head || head.type !== "heading") return null;
+  if (head.icon) return `cat:${head.icon}`;
+  const ids = sec.cards.slice(1).map((c) => c.entity).filter(Boolean);
+  const devs = new Set(ids.map((id) => hass.entities?.[id]?.device_id || ""));
+  if (devs.size === 1 && [...devs][0]) return `device:${[...devs][0]}`;
+  return head.heading ? `head:${head.heading}` : null;
+}
+
+const byOrder = (order, keyOf) => {
+  const rank = new Map(order.map((k, i) => [k, i]));
+  // Unknown (new) things keep their place relative to each other, after the arranged ones.
+  return (a, b) => (rank.get(keyOf(a)) ?? Infinity) - (rank.get(keyOf(b)) ?? Infinity);
+};
+
+/** Apply a saved order to a room page, strip the room's name, and remember the result for the dialog. */
+function arrangeRoomPage(view, areaId, hass, opts) {
+  if (!Array.isArray(view?.sections)) return view;
+  const area = hass.areas?.[areaId];
+  const saved = opts.arrangement?.areas?.[areaId];
+  const spacerAt = view.sections.findIndex(isSpacer);
+  const spacer = spacerAt === -1 ? null : view.sections[spacerAt];
+  let secs = view.sections.filter((s) => s !== spacer).map((sec) => {
+    const key = sectionKey(hass, sec);
+    let cards = sec.cards || [];
+    if (opts.strip_names !== false && area) {
+      cards = cards.map((c) => {
+        if (c.type === "tile" || c.type === "entity") return withoutPlaceName(hass, c, area.name);
+        // Device sections are headed by the device's name: "Kitchen Fridge" -> "Fridge".
+        if (c === cards[0] && c.type === "heading" && !c.icon && typeof c.heading === "string" && c.heading) {
+          const short = stripPlaceName(c.heading, area.name);
+          return short && short !== c.heading ? { ...c, heading: short } : c;
+        }
+        return c;
+      });
+    }
+    const order = key && saved?.cards?.[key];
+    if (order && cards[0]?.type === "heading") {
+      cards = [cards[0], ...cards.slice(1).sort(byOrder(order, (c) => c.entity))];
+    }
+    return { key, sec: { ...sec, cards } };
+  });
+  if (saved?.sections?.length) secs = secs.sort(byOrder(saved.sections, (s) => s.key));
+
+  const out = secs.map((s) => s.sec);
+  if (spacer) {
+    // HA puts a divider above the per-device sections. Keep it there while they're still all
+    // together at the end; once they're mixed in with the others it no longer divides anything.
+    const isCat = (s) => !!s.key?.startsWith("cat:");
+    const firstDevice = secs.findIndex((s) => !isCat(s));
+    if (firstDevice !== -1 && !secs.slice(firstDevice).some(isCat)) out.splice(firstDevice, 0, spacer);
+  }
+  roomModels.set(
+    areaId,
+    secs
+      .filter((s) => s.key)
+      .map((s) => ({
+        key: s.key,
+        title: s.sec.cards[0]?.heading || "",
+        icon: s.sec.cards[0]?.icon,
+        items: s.sec.cards
+          .slice(1)
+          .filter((c) => c.entity)
+          .map((c) => ({ id: c.entity, name: displayName(hass, c.entity, c.name) || c.entity })),
+      }))
+  );
+  return { ...view, sections: out };
+}
+
+/**
+ * Status badges for a floor's heading, from the integration's floor summary entities:
+ * presence, average temperature and humidity, lights on (only while any are), total power.
+ */
+function floorBadges(hass, floorId) {
+  // Same icons and colours as the room cards and room strip (EA_COLORS), and HA's own
+  // red/indigo for temperature and humidity, as on its room pages. HA only applies a
+  // badge colour while the entity is active, so an empty floor shows neutral like a room.
+  const id = (domain, cat) => `${domain}.overview_extras_floor_${floorId}_${cat}`;
+  const has = (e) => !!hass.states?.[e];
+  const more = { action: "more-info" };
+  const badges = [];
+  const presence = id("binary_sensor", "presence");
+  if (has(presence)) {
+    const on = { condition: "state", entity: presence, state: "on" };
+    badges.push(
+      { type: "entity", entity: presence, icon: "mdi:home-account", color: EA_COLORS.presence, show_state: false, tap_action: more, visibility: [on] },
+      { type: "entity", entity: presence, icon: "mdi:home-outline", show_state: false, tap_action: more, visibility: [{ condition: "not", conditions: [on] }] }
+    );
+  }
+  const temp = id("sensor", "temperature");
+  if (has(temp)) badges.push({ type: "entity", entity: temp, icon: "mdi:thermometer", color: "red", tap_action: more });
+  const hum = id("sensor", "humidity");
+  if (has(hum)) badges.push({ type: "entity", entity: hum, icon: "mdi:water-percent", color: "indigo", tap_action: more });
+  const lights = id("sensor", "lights");
+  if (has(lights)) {
+    badges.push({
+      type: "entity", entity: lights, icon: "mdi:lightbulb", color: EA_COLORS.light, tap_action: more,
+      visibility: [{ condition: "numeric_state", entity: lights, above: 0 }],
+    });
+  }
+  const power = id("sensor", "power");
+  if (has(power)) badges.push({ type: "entity", entity: power, icon: "mdi:flash", color: EA_COLORS.power, tap_action: more });
+  return badges;
+}
+
+/**
+ * Floors on the Overview: status badges next to each floor's name, and the entities tied to the
+ * floor after its rooms (in a section of their own if the floor has no rooms).
+ */
+function enhanceFloors(view, hass, opts) {
+  const floorEntities = opts.arrangement?.floor_entities || {};
+  const status = opts.floor_status !== false;
+  if (!Array.isArray(view?.sections) || (!status && !Object.keys(floorEntities).length)) return view;
+  const hidden = new Set(opts.exclude_entities || []);
+  const sections = [...view.sections];
+  const floorOf = (sec) => {
+    for (const c of sec?.cards || []) {
+      const areaId = c.area || c.base?.area;
+      const f = areaId && hass.areas?.[areaId]?.floor_id;
+      if (f) return f;
+    }
+    return null;
+  };
+  let lastFloorSection = -1;
+  const sectionOfFloor = new Map();
+  sections.forEach((sec, i) => {
+    const f = floorOf(sec);
+    if (f && !sectionOfFloor.has(f)) sectionOfFloor.set(f, i);
+    if (f) lastFloorSection = i;
+  });
+  const floors = Object.values(hass.floors || {}).sort((a, b) => (a.level ?? 0) - (b.level ?? 0) || a.name.localeCompare(b.name));
+  const added = [];
+  const withBadges = (heading, floorId) => {
+    if (!status || heading?.type !== "heading") return heading;
+    const badges = floorBadges(hass, floorId);
+    return badges.length ? { ...heading, badges: [...(heading.badges || []), ...badges] } : heading;
+  };
+  for (const floor of floors) {
+    const at0 = sectionOfFloor.get(floor.floor_id);
+    if (at0 !== undefined) {
+      const sec = sections[at0];
+      sections[at0] = { ...sec, cards: [withBadges(sec.cards[0], floor.floor_id), ...sec.cards.slice(1)] };
+    }
+    const ids = (floorEntities[floor.floor_id] || []).filter((id) => hass.states?.[id] && !hidden.has(id));
+    if (!ids.length) continue;
+    const tiles = ids.map((id) => {
+      const t = { type: "tile", entity: id };
+      return opts.strip_names !== false ? withoutPlaceName(hass, t, floor.name) : t;
+    });
+    const at = sectionOfFloor.get(floor.floor_id);
+    if (at !== undefined) {
+      const sec = sections[at];
+      sections[at] = { ...sec, cards: [...sec.cards, { type: "heading", heading: "On this floor", heading_style: "subtitle" }, ...tiles] };
+    } else {
+      const icon = floor.icon || (Number.isInteger(floor.level) && floor.level >= 0 && floor.level <= 3 ? `mdi:home-floor-${floor.level}` : "mdi:home-floor-a");
+      added.push({ type: "grid", column_span: 3, cards: [withBadges({ type: "heading", heading: floor.name, heading_style: "title", icon }, floor.floor_id), ...tiles] });
+    }
+  }
+  if (added.length) sections.splice(lastFloorSection === -1 ? sections.length : lastFloorSection + 1, 0, ...added);
+  return { ...view, sections };
+}
+
+/* ------------------------------------------------------------------------ */
+/* Rearrange dialog (room pages)                                             */
+/* ------------------------------------------------------------------------ */
+
+/** Drag rows by their handle (mouse, touch and pen). `onMove` runs after each drop. */
+function makeSortable(list, onMove) {
+  list.addEventListener("pointerdown", (ev) => {
+    const handle = ev.target.closest?.(".handle");
+    const row = handle?.closest(".row");
+    if (!handle || row?.parentElement !== list) return;
+    ev.preventDefault();
+    row.classList.add("dragging");
+    const move = (e) => {
+      const rows = [...list.children].filter((r) => r !== row && r.classList.contains("row"));
+      const before = rows.find((r) => {
+        const b = r.getBoundingClientRect();
+        return e.clientY < b.top + b.height / 2;
+      });
+      if (before) {
+        if (row.nextElementSibling !== before) list.insertBefore(row, before);
+      } else if (list.lastElementChild !== row) list.appendChild(row);
+    };
+    // On the window: moving the row in the DOM would drop a pointer capture on the handle.
+    const up = () => {
+      row.classList.remove("dragging");
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", up);
+      onMove?.();
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", up);
+  });
+  // Arrow buttons, for keyboards and screen readers.
+  list.addEventListener("click", (ev) => {
+    const btn = ev.target.closest?.("[data-move]");
+    const row = btn?.closest(".row");
+    if (!btn || row?.parentElement !== list) return;
+    ev.stopPropagation();
+    if (btn.dataset.move === "up" && row.previousElementSibling) list.insertBefore(row, row.previousElementSibling);
+    if (btn.dataset.move === "down" && row.nextElementSibling) list.insertBefore(row.nextElementSibling, row);
+    btn.focus();
+    onMove?.();
+  });
+}
+
+const ARRANGE_CSS = `
+  :host { position: fixed; inset: 0; z-index: 1000; display: flex; align-items: center; justify-content: center;
+    font-family: var(--ha-font-family-body, Roboto, sans-serif); color: var(--primary-text-color); }
+  .scrim { position: absolute; inset: 0; background: rgba(0, 0, 0, 0.45); }
+  .dialog { position: relative; box-sizing: border-box; width: min(480px, calc(100vw - 32px)); max-height: calc(100vh - 48px);
+    display: flex; flex-direction: column; border-radius: var(--ha-dialog-border-radius, 24px);
+    background: var(--ha-dialog-surface-background, var(--card-background-color, #fff)); box-shadow: 0 8px 32px rgba(0,0,0,.3); }
+  header { padding: 20px 24px 8px; }
+  h2 { margin: 0; font-size: var(--ha-font-size-xl, 20px); font-weight: var(--ha-font-weight-normal, 400); }
+  p { margin: 6px 0 0; color: var(--secondary-text-color); font-size: var(--ha-font-size-s, 13px); }
+  .body { overflow: auto; padding: 8px 16px; flex: 1; }
+  .list { list-style: none; margin: 0; padding: 0; }
+  .row { margin: 0 0 8px; border-radius: 12px; border: 1px solid var(--divider-color, #e0e0e0);
+    background: var(--card-background-color, #fff); }
+  .row.dragging { box-shadow: 0 4px 16px rgba(0,0,0,.25); border-color: var(--primary-color); position: relative; z-index: 1; }
+  .line { display: flex; align-items: center; gap: 4px; min-height: 40px; padding: 0 4px 0 0; }
+  .handle { flex: none; width: 40px; height: 40px; display: flex; align-items: center; justify-content: center;
+    cursor: grab; touch-action: none; color: var(--secondary-text-color); }
+  .row.dragging > .line > .handle { cursor: grabbing; }
+  .label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sec > .line .label { font-weight: var(--ha-font-weight-medium, 500); }
+  .sec > .line ha-icon.icon { --mdc-icon-size: 20px; color: var(--secondary-text-color); flex: none; }
+  .items { margin: 0 8px 8px 24px; }
+  .items .row { margin-bottom: 4px; border-radius: 8px; }
+  .items .line { min-height: 36px; }
+  .items .handle { width: 36px; height: 36px; }
+  button { font-family: inherit; cursor: pointer; }
+  .move { flex: none; width: 32px; height: 32px; border: none; border-radius: 16px; background: none; color: var(--secondary-text-color);
+    display: inline-flex; align-items: center; justify-content: center; padding: 0; --mdc-icon-size: 20px; }
+  .move:hover { background: color-mix(in srgb, var(--primary-text-color) 8%, transparent); }
+  footer { display: flex; gap: 8px; align-items: center; padding: 12px 24px 20px; }
+  footer .grow { flex: 1; }
+  .btn { height: 40px; padding: 0 16px; border-radius: 20px; border: none; font-size: var(--ha-font-size-m, 14px);
+    font-weight: var(--ha-font-weight-medium, 500); background: none; color: var(--primary-color); }
+  .btn.primary { background: var(--primary-color); color: var(--text-primary-color, #fff); }
+  .btn:disabled { opacity: .5; cursor: default; }
+  .error { color: var(--error-color, #db4437); padding: 0 24px; font-size: var(--ha-font-size-s, 13px); }
+  button:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 1px; }
+`;
+
+class OverviewExtrasArrangeDialog extends HTMLElement {
+  constructor() {
+    super();
+    this.attachShadow({ mode: "open" });
+  }
+  open(hass, areaId) {
+    this._hass = hass;
+    this._areaId = areaId;
+    const model = roomModels.get(areaId) || [];
+    const area = hass.areas?.[areaId];
+    const moveBtns = (what) => `
+      <button class="move" data-move="up" title="Move ${esc(what)} up" aria-label="Move ${esc(what)} up"><ha-icon icon="mdi:chevron-up"></ha-icon></button>
+      <button class="move" data-move="down" title="Move ${esc(what)} down" aria-label="Move ${esc(what)} down"><ha-icon icon="mdi:chevron-down"></ha-icon></button>`;
+    const handle = `<span class="handle" title="Drag to move" aria-hidden="true"><ha-icon icon="mdi:drag"></ha-icon></span>`;
+    const sections = model
+      .map((s) => {
+        const title = s.title || "Other";
+        const items = s.items.length > 1
+          ? `<ul class="list items">${s.items
+              .map((it) => `<li class="row item" data-id="${esc(it.id)}"><div class="line">${handle}<span class="label">${esc(it.name)}</span>${moveBtns(it.name)}</div></li>`)
+              .join("")}</ul>`
+          : "";
+        return `<li class="row sec" data-key="${esc(s.key)}"><div class="line">${handle}${s.icon ? `<ha-icon class="icon" icon="${esc(s.icon)}"></ha-icon>` : ""}<span class="label">${esc(title)}</span>${moveBtns(title)}</div>${items}</li>`;
+      })
+      .join("");
+    this.shadowRoot.innerHTML = `
+      <style>${ARRANGE_CSS}</style>
+      <div class="scrim"></div>
+      <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="t">
+        <header><h2 id="t">Rearrange ${esc(area?.name || "room")}</h2>
+          <p>Drag sections and devices into the order you want. Everyone sees the new order.</p></header>
+        <div class="body">${sections ? `<ul class="list secs">${sections}</ul>` : "<p>Nothing to arrange in this room.</p>"}</div>
+        <div class="error" hidden></div>
+        <footer>
+          <button class="btn" data-act="reset" title="Go back to Home Assistant's own order">Reset</button>
+          <span class="grow"></span>
+          <button class="btn" data-act="cancel">Cancel</button>
+          <button class="btn primary" data-act="save"${sections ? "" : " disabled"}>Save</button>
+        </footer>
+      </div>`;
+    this.shadowRoot.querySelectorAll(".list").forEach((l) => makeSortable(l));
+    this.shadowRoot.addEventListener("click", (ev) => this._click(ev));
+    this.shadowRoot.querySelector(".scrim").addEventListener("click", () => this.close());
+    this._onKey = (ev) => ev.key === "Escape" && this.close();
+    window.addEventListener("keydown", this._onKey);
+    document.body.appendChild(this);
+    this.shadowRoot.querySelector('[data-act="save"]')?.focus();
+  }
+  close() {
+    window.removeEventListener("keydown", this._onKey);
+    this.remove();
+  }
+  _layout() {
+    const root = this.shadowRoot;
+    const sections = [...root.querySelectorAll(".secs > .row")].map((r) => r.dataset.key);
+    const cards = {};
+    for (const r of root.querySelectorAll(".secs > .row")) {
+      const ids = [...r.querySelectorAll(".items > .row")].map((x) => x.dataset.id);
+      if (ids.length) cards[r.dataset.key] = ids;
+    }
+    return { sections, cards };
+  }
+  async _click(ev) {
+    const act = ev.target.closest?.("[data-act]")?.dataset.act;
+    if (!act) return;
+    if (act === "cancel") return this.close();
+    const layout = act === "reset" ? null : this._layout();
+    this.shadowRoot.querySelectorAll("footer button").forEach((b) => (b.disabled = true));
+    try {
+      await this._hass.callWS({ type: "overview_extras/set_area_layout", area_id: this._areaId, layout });
+      forgetArrangement();
+      location.reload(); // HA rebuilds the page with the new order
+    } catch (e) {
+      const err = this.shadowRoot.querySelector(".error");
+      err.hidden = false;
+      err.textContent = `Couldn't save: ${e?.message || e}`;
+      this.shadowRoot.querySelectorAll("footer button").forEach((b) => (b.disabled = false));
+    }
+  }
+}
+customElements.get("overview-extras-arrange-dialog") ||
+  customElements.define("overview-extras-arrange-dialog", OverviewExtrasArrangeDialog);
+
+function openArrangeDialog(hass, areaId) {
+  document.querySelector("overview-extras-arrange-dialog")?.close();
+  document.createElement("overview-extras-arrange-dialog").open(hass, areaId);
+}
+
 /** Swap every built-in area card for the enhanced wrapper (keeps its config verbatim). */
 function enhanceAreaCards(view, opts) {
   return mapViewCards(view, (c) => {
@@ -1489,16 +1948,20 @@ function enhanceAreaCards(view, opts) {
 
 const VIEW_TRANSFORMS = {
   // The overview page: floors of area cards, favourites, summaries...
-  "home-overview-view-strategy": (view, config, hass, opts) => enhanceAreaCards(view, opts),
+  "home-overview-view-strategy": (view, config, hass, opts) => enhanceFloors(enhanceAreaCards(view, opts), hass, opts),
   // An area page: add a status strip at the top, and enhance any area cards it may contain.
   "home-area-view-strategy": (view, config, hass, opts) => {
     let v = enhanceAreaCards(view, opts);
-    // With the strip off, rooms LD2410 Tuner can label still get the label controls on their own.
+    if (config?.area) v = arrangeRoomPage(v, config.area, hass, opts);
+    // With the strip off, rooms LD2410 Tuner can label still get the label controls on their own,
+    // and admins still get the Rearrange button.
     const strip = opts.area_strip !== false;
-    const labelOnly = !strip && opts.card?.quick_label !== false && !!opts.quick?.[config?.area];
-    if ((strip || labelOnly) && config?.area && Array.isArray(v.sections)) {
+    const labels = opts.card?.quick_label !== false && !!opts.quick?.[config?.area];
+    const arrange = opts.arrange !== false && !!hass.user?.is_admin && (roomModels.get(config?.area)?.length || 0) > 1;
+    if ((strip || labels || arrange) && config?.area && Array.isArray(v.sections)) {
       const card = { type: "custom:enhanced-area-card", ...cardOptions(opts, config.area), area: config.area, hide_header: true, grid_options: { columns: "full" } };
-      if (labelOnly) card.quick_label_only = true;
+      if (!strip) card.quick_label_only = true;
+      if (arrange) card.arrange = true;
       v.sections = [{ type: "grid", column_span: v.max_columns || 3, cards: [card] }, ...v.sections];
     }
     return v;
@@ -1515,6 +1978,7 @@ function patchStrategyClass(name, cls) {
     try {
       const o = { ...(opts === true ? {} : opts) };
       o.sources ??= await fetchSources(hass);
+      o.arrangement ??= await fetchArrangement(hass);
       // Only room pages show the label controls.
       if (name === "home-area-view-strategy" && o.card?.quick_label !== false) o.quick ??= await quickLabels.load(hass);
       return VIEW_TRANSFORMS[name](view, config, hass, o);
@@ -1653,20 +2117,162 @@ function patchAreaDialog(cls) {
   cls.__enhancedAreasPatched = true;
 }
 
+/* ------------------------------------------------------------------------ */
+/* Entities on a floor, inside HA's own floor settings dialog                */
+/* ------------------------------------------------------------------------ */
+/*
+ * HA only ties rooms to floors. Under the floor dialog's list of rooms we add a picker for
+ * entities that belong to the floor itself (stairs lights, a whole-floor thermostat...), and the
+ * sources of the floor's status badges (all included by default; remove what you don't want). It saves
+ * as soon as it changes, because the dialog's Save button stays disabled for changes it doesn't
+ * know about. Needs the integration; without it, or if HA changes the dialog, nothing is added.
+ */
+
+class OverviewExtrasFloorEntities extends HTMLElement {
+  constructor() {
+    super();
+    this.attachShadow({ mode: "open" });
+  }
+  set hass(hass) {
+    this._hass = hass;
+    this.shadowRoot.querySelectorAll("ha-selector").forEach((el) => (el.hass = hass));
+  }
+  async _fetch() {
+    return this._hass.callWS({ type: "overview_extras/floor_sources", floor_id: this.floorId });
+  }
+  async load(hass, floorId) {
+    this._hass = hass;
+    this.floorId = floorId;
+    let data;
+    try {
+      data = await this._fetch();
+    } catch (e) {
+      this.remove(); // integration not set up, or not an admin
+      return;
+    }
+    if (!customElements.get("ha-selector")) {
+      await Promise.race([customElements.whenDefined("ha-selector"), new Promise((r) => setTimeout(r, 3000))]);
+    }
+    this.shadowRoot.innerHTML = `
+      <style>
+        :host { display: block; }
+        h3 { margin: var(--ha-space-4, 16px) 0 var(--ha-space-1, 4px); font-size: var(--ha-font-size-l, 16px); font-weight: var(--ha-font-weight-medium, 500); color: var(--primary-text-color); }
+        .description { margin: 0 0 var(--ha-space-2, 8px); color: var(--secondary-text-color); font-size: var(--ha-font-size-s, 12px); }
+        ha-selector { display: block; margin-bottom: var(--ha-space-4, 16px); }
+        .status { min-height: 16px; font-size: var(--ha-font-size-s, 12px); color: var(--secondary-text-color); }
+        .status.error { color: var(--error-color, #db4437); }
+      </style>
+      <h3>Entities on this floor</h3>
+      <p class="description">For things that belong to the whole floor rather than one room. Shown under this floor on the Overview, after its rooms.</p>
+      <div class="tied"></div>
+      <h3>Floor status sources</h3>
+      <p class="description">The floor's status badges on the Overview use every matching sensor on the floor, and new ones join automatically. Remove any you don't want.</p>
+      <div class="sources"></div>
+      <div class="status"></div>`;
+    this._status = this.shadowRoot.querySelector(".status");
+    const tied = this._selector({ entity: { multiple: true } }, data.floor_entities || [], "Entities", "", async (value) =>
+      this._save({ type: "overview_extras/set_floor_entities", floor_id: this.floorId, entity_ids: value }, true)
+    );
+    this.shadowRoot.querySelector(".tied").appendChild(tied);
+    this._renderSources(data);
+  }
+  _selector(selector, value, label, helper, onChange) {
+    const el = document.createElement("ha-selector");
+    el.hass = this._hass;
+    el.selector = selector;
+    el.value = value;
+    el.label = label;
+    if (helper) el.helper = helper;
+    el.addEventListener("value-changed", (ev) => {
+      ev.stopPropagation(); // keep it away from the dialog's own handlers
+      el.value = ev.detail.value || [];
+      onChange(el.value);
+    });
+    return el;
+  }
+  _renderSources(data) {
+    const box = this.shadowRoot.querySelector(".sources");
+    box.replaceChildren();
+    this._selected = {};
+    const cats = Object.keys(SOURCE_LABELS).filter((c) => data.candidates?.[c]?.length);
+    if (!cats.length) {
+      box.innerHTML = `<p class="description">Nothing yet: no presence, temperature, humidity, power or light entities in this floor's rooms.</p>`;
+      return;
+    }
+    for (const cat of cats) {
+      const removed = data.excluded?.[cat] || [];
+      this._selected[cat] = data.candidates[cat].filter((e) => !removed.includes(e));
+      const el = this._selector({ entity: { multiple: true, include_entities: data.candidates[cat] } }, this._selected[cat], SOURCE_LABELS[cat][0], SOURCE_LABELS[cat][1].replace("room", "floor"), (value) => {
+        this._selected[cat] = value;
+        this._save({ type: "overview_extras/set_floor_sources", floor_id: this.floorId, selected: { ...this._selected } });
+      });
+      box.appendChild(el);
+    }
+  }
+  /** Save straight away: the dialog's own Save stays disabled for changes it doesn't track. */
+  async _save(msg, refreshSources = false) {
+    this._status.className = "status";
+    this._status.textContent = "Saving…";
+    try {
+      await this._hass.callWS(msg);
+      forgetArrangement();
+      if (refreshSources) this._renderSources(await this._fetch()); // newly tied sensors join the sources
+      this._status.textContent = "Saved. Refresh the Overview to see it.";
+    } catch (e) {
+      this._status.className = "status error";
+      this._status.textContent = `Couldn't save: ${e?.message || e}`;
+    }
+  }
+}
+customElements.get("overview-extras-floor-entities") ||
+  customElements.define("overview-extras-floor-entities", OverviewExtrasFloorEntities);
+
+function patchFloorDialog(cls) {
+  if (!cls || cls.__enhancedAreasPatched) return;
+  const proto = cls.prototype;
+  const origUpdated = proto.updated;
+  proto.updated = function (changed) {
+    origUpdated?.call(this, changed);
+    try {
+      const floorId = this._params?.entry?.floor_id; // existing floors only
+      const root = this.renderRoot || this.shadowRoot;
+      if (!root) return;
+      let el = root.querySelector("overview-extras-floor-entities");
+      if (!floorId) return el?.remove();
+      const anchor = root.querySelector("ha-area-picker");
+      if (!anchor?.parentElement) return;
+      if (el && el.floorId === floorId) {
+        el.hass = this.hass;
+        return;
+      }
+      el?.remove();
+      el = document.createElement("overview-extras-floor-entities");
+      anchor.after(el);
+      el.load(this.hass, floorId);
+    } catch (e) {
+      console.warn("[overview-extras] floor dialog", e);
+    }
+  };
+  cls.__enhancedAreasPatched = true;
+}
+
 (function installHooks() {
   if (window.__enhancedAreasHooked) return;
   window.__enhancedAreasHooked = true;
   const AREA_DIALOG = "dialog-area-registry-detail";
+  const FLOOR_DIALOG = "dialog-floor-registry-detail";
   const registry = window.customElements;
   const origDefine = registry.define;
   registry.define = function (name, cls, options) {
     if (VIEW_TRANSFORMS[name]) patchStrategyClass(name, cls);
     if (name === AREA_DIALOG) patchAreaDialog(cls);
+    if (name === FLOOR_DIALOG) patchFloorDialog(cls);
     return origDefine.call(this, name, cls, options);
   };
   // In case HA loaded them before us.
   for (const name of Object.keys(VIEW_TRANSFORMS)) patchStrategyClass(name, registry.get(name));
   patchAreaDialog(registry.get(AREA_DIALOG));
+  patchFloorDialog(registry.get(FLOOR_DIALOG));
 })();
 
 /** What HA's built-in `home` dashboard strategy produces; only used if it isn't loaded yet. */
@@ -1779,4 +2385,4 @@ if (!window.customCards.some((c) => c.type === "enhanced-area-card")) {
 console.info(`%c OVERVIEW-EXTRAS %c v${VERSION} `, "background:#f2a20c;color:#000;font-weight:700", "background:#333;color:#fff");
 
 // Exposed for tests.
-export { summarize, entitiesForArea, areaIndex, EnhancedAreasStrategy, EnhancedHomeStrategy, fmtPower, VERSION };
+export { summarize, entitiesForArea, areaIndex, stripPlaceName, arrangeRoomPage, enhanceFloors, roomModels, EnhancedAreasStrategy, EnhancedHomeStrategy, fmtPower, VERSION };

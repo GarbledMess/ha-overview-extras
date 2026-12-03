@@ -4,19 +4,31 @@ from __future__ import annotations
 
 from homeassistant.components.binary_sensor import BinarySensorDeviceClass, BinarySensorEntity
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers import area_registry as ar
+from homeassistant.helpers import area_registry as ar, floor_registry as fr
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .entity import RoomSummaryEntity
-from .sources import selected_sources
+from .sources import floor_sources, selected_sources
 
 
 async def async_setup_entry(hass: HomeAssistant, entry, async_add_entities: AddEntitiesCallback) -> None:
     area_reg = ar.async_get(hass)
+    floor_reg = fr.async_get(hass)
+    options = dict(entry.options)
     async_add_entities(
-        RoomOccupancy(area_id, area.name, "presence", "occupancy", cats["presence"])
-        for area_id, cats in selected_sources(hass, dict(entry.options)).items()
-        if cats["presence"] and (area := area_reg.async_get_area(area_id)) is not None
+        [
+            *(
+                RoomOccupancy(area_id, area.name, "presence", "occupancy", cats["presence"])
+                for area_id, cats in selected_sources(hass, options).items()
+                if cats["presence"] and (area := area_reg.async_get_area(area_id)) is not None
+            ),
+            # A floor is occupied when any of its rooms (or its own presence sensors) is.
+            *(
+                RoomOccupancy(floor_id, floor.name, "presence", "occupancy", cats["presence"], floor_id=floor_id)
+                for floor_id, cats in floor_sources(hass, options).items()
+                if cats["presence"] and (floor := floor_reg.async_get_floor(floor_id)) is not None
+            ),
+        ]
     )
 
 

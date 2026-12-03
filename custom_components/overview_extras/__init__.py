@@ -17,17 +17,22 @@ from homeassistant.components.frontend import add_extra_js_url, remove_extra_js_
 from homeassistant.components.http import StaticPathConfig
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import Event, HomeAssistant, callback
-from homeassistant.helpers import area_registry as ar, config_validation as cv
+from homeassistant.helpers import area_registry as ar, config_validation as cv, floor_registry as fr
 from homeassistant.helpers.debounce import Debouncer
 from homeassistant.helpers.device_registry import EVENT_DEVICE_REGISTRY_UPDATED
 from homeassistant.helpers.entity_registry import EVENT_ENTITY_REGISTRY_UPDATED
+from homeassistant.helpers.storage import Store
 from homeassistant.helpers.typing import ConfigType
 
-from .sources import apply_selection, candidates_by_area
+from .sources import apply_selection, candidates_by_area, floor_candidates
 from .const import (
     CONF_AREA_STRIP,
+    CONF_ARRANGE,
     CONF_BADGES,
     CONF_EXCLUDE_ENTITIES,
+    CONF_FLOOR_ENTITIES,
+    CONF_FLOOR_SOURCES_EXCLUDED,
+    CONF_FLOOR_STATUS,
     CONF_MAX_BADGES,
     CONF_POWER_EXCLUDE,
     CONF_QUICK_LABELS,
@@ -35,7 +40,10 @@ from .const import (
     CONF_SHOW_POWER,
     CONF_SHOW_PRESENCE,
     CONF_SOURCES_EXCLUDED,
+    CONF_STRIP_NAMES,
     DOMAIN,
+    LAYOUT_STORAGE_KEY,
+    LAYOUT_STORAGE_VERSION,
     PLATFORMS,
     JS_FILE,
     URL_BASE,
@@ -55,7 +63,137 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     websocket_api.async_register_command(hass, ws_sources)
     websocket_api.async_register_command(hass, ws_area_sources)
     websocket_api.async_register_command(hass, ws_set_area_sources)
+    websocket_api.async_register_command(hass, ws_arrangement)
+    websocket_api.async_register_command(hass, ws_set_area_layout)
+    websocket_api.async_register_command(hass, ws_set_floor_entities)
+    websocket_api.async_register_command(hass, ws_floor_sources)
+    websocket_api.async_register_command(hass, ws_set_floor_sources)
+    store: Store[dict] = Store(hass, LAYOUT_STORAGE_VERSION, LAYOUT_STORAGE_KEY)
+    hass.data[DOMAIN] = {"layout_store": store, "layout": (await store.async_load()) or {"areas": {}}}
     return True
+
+
+def _floor_entities(hass: HomeAssistant) -> dict[str, list[str]]:
+    entries = hass.config_entries.async_entries(DOMAIN)
+    return entries[0].options.get(CONF_FLOOR_ENTITIES, {}) if entries else {}
+
+
+@websocket_api.websocket_command({vol.Required("type"): "overview_extras/arrangement"})
+@callback
+def ws_arrangement(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
+    """For the Overview: the saved device order per room, and the entities tied to each floor."""
+    layout = hass.data.get(DOMAIN, {}).get("layout", {"areas": {}})
+    connection.send_result(msg["id"], {"areas": layout.get("areas", {}), "floor_entities": _floor_entities(hass)})
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "overview_extras/set_area_layout",
+        vol.Required("area_id"): str,
+        # None resets the room to Home Assistant's own order.
+        vol.Required("layout"): vol.Any(
+            None,
+            {
+                vol.Required("sections"): [str],
+                vol.Required("cards"): {str: [str]},
+            },
+        ),
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_set_area_layout(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
+    """Save the order of a room page's sections and devices from the Rearrange dialog."""
+    data = hass.data[DOMAIN]
+    areas = dict(data["layout"].get("areas", {}))
+    if msg["layout"] is None:
+        areas.pop(msg["area_id"], None)
+    else:
+        areas[msg["area_id"]] = msg["layout"]
+    data["layout"] = {**data["layout"], "areas": areas}
+    await data["layout_store"].async_save(data["layout"])
+    connection.send_result(msg["id"], {"areas": areas})
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "overview_extras/set_floor_entities",
+        vol.Required("floor_id"): str,
+        vol.Required("entity_ids"): [str],
+    }
+)
+@websocket_api.require_admin
+@callback
+def ws_set_floor_entities(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
+    """Tie entities to a floor, from the floor settings dialog. The Overview picks it up on its next refresh."""
+    entries = hass.config_entries.async_entries(DOMAIN)
+    if not entries:
+        connection.send_error(msg["id"], "not_set_up", "Overview Extras is not set up")
+        return
+    entry = entries[0]
+    options = set_floor_entities(dict(entry.options), msg["floor_id"], msg["entity_ids"])
+    if options != dict(entry.options):
+        hass.config_entries.async_update_entry(entry, options=options)
+        # Rebuilds the floor's summary entities (presence, averages) with the new entities.
+        hass.config_entries.async_schedule_reload(entry.entry_id)
+    connection.send_result(msg["id"], {"floor_entities": options.get(CONF_FLOOR_ENTITIES, {})})
+
+
+@websocket_api.websocket_command({vol.Required("type"): "overview_extras/floor_sources", vol.Required("floor_id"): str})
+@websocket_api.require_admin
+@callback
+def ws_floor_sources(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
+    """For the floor settings dialog: what feeds the floor's summaries, and what was removed."""
+    entries = hass.config_entries.async_entries(DOMAIN)
+    if not entries:
+        connection.send_error(msg["id"], "not_set_up", "Overview Extras is not set up")
+        return
+    options = dict(entries[0].options)
+    floor_id = msg["floor_id"]
+    connection.send_result(
+        msg["id"],
+        {
+            "candidates": floor_candidates(hass, options).get(floor_id, {}),
+            "excluded": options.get(CONF_FLOOR_SOURCES_EXCLUDED, {}).get(floor_id, {}),
+            "floor_entities": options.get(CONF_FLOOR_ENTITIES, {}).get(floor_id, []),
+        },
+    )
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "overview_extras/set_floor_sources",
+        vol.Required("floor_id"): str,
+        vol.Required("selected"): {str: [str]},
+    }
+)
+@websocket_api.require_admin
+@callback
+def ws_set_floor_sources(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
+    """Save which of a floor's sources feed its summaries (only removals are stored)."""
+    entries = hass.config_entries.async_entries(DOMAIN)
+    if not entries:
+        connection.send_error(msg["id"], "not_set_up", "Overview Extras is not set up")
+        return
+    entry = entries[0]
+    floor_id = msg["floor_id"]
+    candidates = floor_candidates(hass, dict(entry.options)).get(floor_id, {})
+    options = apply_selection(dict(entry.options), floor_id, candidates, msg["selected"], CONF_FLOOR_SOURCES_EXCLUDED)
+    if options != dict(entry.options):
+        hass.config_entries.async_update_entry(entry, options=options)
+        hass.config_entries.async_schedule_reload(entry.entry_id)
+    connection.send_result(msg["id"], {"excluded": options.get(CONF_FLOOR_SOURCES_EXCLUDED, {}).get(floor_id, {})})
+
+
+def set_floor_entities(options: dict, floor_id: str, entity_ids: list[str]) -> dict:
+    """Return options with a floor's entities replaced (an empty list removes the floor)."""
+    floors = dict(options.get(CONF_FLOOR_ENTITIES, {}))
+    ids = list(dict.fromkeys(entity_ids))
+    if ids:
+        floors[floor_id] = ids
+    else:
+        floors.pop(floor_id, None)
+    return {**options, CONF_FLOOR_ENTITIES: floors}
 
 
 @websocket_api.websocket_command({vol.Required("type"): "overview_extras/sources"})
@@ -115,7 +253,7 @@ def module_url(options: dict) -> str:
             params[key] = ",".join(options[key])
     if options.get(CONF_MAX_BADGES) is not None:
         params[CONF_MAX_BADGES] = str(int(options[CONF_MAX_BADGES]))
-    for key in (CONF_SHOW_GLOW, CONF_SHOW_POWER, CONF_SHOW_PRESENCE, CONF_AREA_STRIP, CONF_QUICK_LABELS):
+    for key in (CONF_SHOW_GLOW, CONF_SHOW_POWER, CONF_SHOW_PRESENCE, CONF_AREA_STRIP, CONF_QUICK_LABELS, CONF_STRIP_NAMES, CONF_ARRANGE, CONF_FLOOR_STATUS):
         if key in options:
             params[key] = "1" if options[key] else "0"
     # Version last: busts the browser cache on upgrade.
@@ -134,12 +272,21 @@ async def async_setup_entry(hass: HomeAssistant, entry: OverviewExtrasConfigEntr
 
 
 def _watch_for_new_sources(hass: HomeAssistant, entry: OverviewExtrasConfigEntry) -> None:
-    """Reload when rooms gain or lose candidate entities, so new ones are included automatically."""
-    snapshot = candidates_by_area(hass)
+    """Reload when rooms gain or lose candidate entities, so new ones are included automatically.
+
+    Also when rooms move between floors or floors come and go, for the floor summaries.
+    """
+
+    def _snapshot():
+        floors = tuple(sorted(f.floor_id for f in fr.async_get(hass).async_list_floors()))
+        area_floors = tuple(sorted((a.id, a.floor_id or "") for a in ar.async_get(hass).async_list_areas()))
+        return candidates_by_area(hass), floors, area_floors
+
+    snapshot = _snapshot()
 
     async def _check() -> None:
         nonlocal snapshot
-        current = candidates_by_area(hass)
+        current = _snapshot()
         if current != snapshot:
             snapshot = current
             hass.config_entries.async_schedule_reload(entry.entry_id)
@@ -152,6 +299,8 @@ def _watch_for_new_sources(hass: HomeAssistant, entry: OverviewExtrasConfigEntry
 
     entry.async_on_unload(hass.bus.async_listen(EVENT_ENTITY_REGISTRY_UPDATED, _registry_changed))
     entry.async_on_unload(hass.bus.async_listen(EVENT_DEVICE_REGISTRY_UPDATED, _registry_changed))
+    entry.async_on_unload(hass.bus.async_listen(ar.EVENT_AREA_REGISTRY_UPDATED, _registry_changed))
+    entry.async_on_unload(hass.bus.async_listen(fr.EVENT_FLOOR_REGISTRY_UPDATED, _registry_changed))
     entry.async_on_unload(debouncer.async_shutdown)
 
 

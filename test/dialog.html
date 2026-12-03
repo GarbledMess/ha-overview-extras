@@ -8,11 +8,12 @@
   customElements.define("ha-selector", class extends HTMLElement {
     set value(v) { this._v = v; this.render(); } get value() { return this._v; }
     connectedCallback() { this.render(); }
-    render() { if (!this.isConnected) return; this.style.cssText = "display:block;border:1px solid #ccc;border-radius:4px;padding:8px 12px;margin-bottom:16px"; this.innerHTML = `<div style="font-size:12px;color:#6b6b6b">${this.label}</div>` + (this._v || []).map((e) => `<span style="display:inline-block;background:#e8eef6;border-radius:16px;padding:4px 10px;margin:4px 4px 0 0;font-size:13px">${e}</span>`).join("") + `<div style="font-size:12px;color:#6b6b6b;margin-top:4px">${this.helper}</div>`; }
+    render() { if (!this.isConnected) return; this.style.cssText = "display:block;border:1px solid #ccc;border-radius:4px;padding:8px 12px;margin-bottom:16px"; this.innerHTML = `<div style="font-size:12px;color:#6b6b6b">${this.label}</div>` + (this._v || []).map((e) => `<span style="display:inline-block;background:#e8eef6;border-radius:16px;padding:4px 10px;margin:4px 4px 0 0;font-size:13px">${e}</span>`).join("") + (this.helper ? `<div style="font-size:12px;color:#6b6b6b;margin-top:4px">${this.helper}</div>` : ""); }
   });
   window.calls = [];
   window.hass = { callWS: async (m) => { window.calls.push(m);
     if (m.type === "overview_extras/area_sources") return { candidates: { temperature: ["sensor.lr_temp_1", "sensor.lr_temp_2", "sensor.radiator_temp"], humidity: ["sensor.lr_hum"], power: ["sensor.tv_power", "sensor.amp_power"], presence: ["binary_sensor.lr_mmwave"], lights: [] }, excluded: { temperature: ["sensor.radiator_temp"] } };
+    if (m.type === "overview_extras/floor_sources") return { candidates: { temperature: ["sensor.bed_temp", "sensor.office_temp"], presence: ["binary_sensor.bed_presence", "binary_sensor.office_mmwave"], lights: ["light.bedside"] }, excluded: {}, floor_entities: ["light.stairs"] };
     return {}; } };
 </script>
 <script type="module">
@@ -36,6 +37,29 @@
   const d = document.createElement("dialog-area-registry-detail");
   document.body.appendChild(d);
   d.show();
+  // Mimics HA's dialog-floor-registry-detail: the rooms list ends with an ha-area-picker.
+  class FakeFloorDialog extends HTMLElement {
+    constructor() { super(); this.attachShadow({ mode: "open" }); }
+    get renderRoot() { return this.shadowRoot; }
+    show() {
+      this._params = { entry: { floor_id: "upstairs" } };
+      this.hass = window.hass;
+      this.style.cssText = "display:block;max-width:560px;margin:24px 0;padding:24px;border-radius:24px;background:#fff;box-shadow:0 8px 32px rgba(0,0,0,.15)";
+      this.shadowRoot.innerHTML = `<div style="font-size:22px;margin-bottom:16px">Edit floor</div><div class="form">
+        <div style="border:1px solid #ccc;border-radius:4px;padding:12px;margin-bottom:12px;color:#6b6b6b">Name: Upstairs</div>
+        <div style="font-weight:500;margin:16px 0 8px">Areas</div>
+        <span style="display:inline-block;background:#e8eef6;border-radius:8px;padding:6px 12px;margin-right:6px">Bedroom</span><span style="display:inline-block;background:#e8eef6;border-radius:8px;padding:6px 12px">Office</span>
+        <ha-area-picker style="display:block;border:1px solid #ccc;border-radius:4px;padding:12px;margin-top:12px;color:#6b6b6b">+ Add area</ha-area-picker>
+        <div style="font-weight:500;margin:16px 0 8px">Aliases</div></div>
+        <div style="text-align:right;margin-top:16px"><button disabled style="border:none;border-radius:20px;padding:10px 20px">Save</button></div>`;
+      this.updated(new Map());
+    }
+    updated() {}
+  }
+  customElements.define("dialog-floor-registry-detail", FakeFloorDialog);
+  const f = document.createElement("dialog-floor-registry-detail");
+  document.body.appendChild(f);
+  f.show();
   await new Promise((r) => setTimeout(r, 300));
   window.ready = true;
 </script></head><body></body></html>
