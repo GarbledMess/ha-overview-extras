@@ -474,21 +474,26 @@ class QuickLabelController {
 /* ------------------------------------------------------------------------ */
 
 // Colours come from HA's own state colour tokens (so themes apply), with HA's palette as fallback.
+/** Colours of the extras, shared by the room cards, the room strip and the floor badges. */
+const EA_COLORS = {
+  light: "var(--state-light-active-color, var(--amber-color, #ffc107))",
+  presence: "var(--state-binary_sensor-occupancy-on-color, var(--state-binary_sensor-active-color, var(--amber-color, #ffc107)))",
+  power: "var(--energy-grid-consumption-color, var(--blue-color, #2196f3))",
+  opening: "var(--state-binary_sensor-opening-on-color, var(--state-binary_sensor-active-color, var(--amber-color, #ffc107)))",
+  lock: "var(--state-lock-unlocked-color, var(--red-color, #f44336))",
+  media: "var(--state-media_player-active-color, var(--light-blue-color, #03a9f4))",
+  heat: "var(--state-climate-heat-color, var(--deep-orange-color, #ff6f22))",
+  cool: "var(--state-climate-cool-color, var(--blue-color, #2196f3))",
+  fan: "var(--state-fan-active-color, var(--cyan-color, #00bcd4))",
+  cover: "var(--state-cover-active-color, var(--purple-color, #926bc7))",
+  alert: "var(--error-color, #db4437)",
+  battery: "var(--state-sensor-battery-low-color, var(--red-color, #f44336))",
+  neutral: "var(--state-icon-color, var(--secondary-text-color))",
+};
+
 const VARS_CSS = `
   :host {
-    --ea-light-color: var(--state-light-active-color, var(--amber-color, #ffc107));
-    --ea-presence-color: var(--state-binary_sensor-occupancy-on-color, var(--state-binary_sensor-active-color, var(--amber-color, #ffc107)));
-    --ea-power-color: var(--energy-grid-consumption-color, var(--blue-color, #2196f3));
-    --ea-opening-color: var(--state-binary_sensor-opening-on-color, var(--state-binary_sensor-active-color, var(--amber-color, #ffc107)));
-    --ea-lock-color: var(--state-lock-unlocked-color, var(--red-color, #f44336));
-    --ea-media-color: var(--state-media_player-active-color, var(--light-blue-color, #03a9f4));
-    --ea-heat-color: var(--state-climate-heat-color, var(--deep-orange-color, #ff6f22));
-    --ea-cool-color: var(--state-climate-cool-color, var(--blue-color, #2196f3));
-    --ea-fan-color: var(--state-fan-active-color, var(--cyan-color, #00bcd4));
-    --ea-cover-color: var(--state-cover-active-color, var(--purple-color, #926bc7));
-    --ea-alert-color: var(--error-color, #db4437);
-    --ea-battery-color: var(--state-sensor-battery-low-color, var(--red-color, #f44336));
-    --ea-neutral-color: var(--state-icon-color, var(--secondary-text-color));
+${Object.entries(EA_COLORS).map(([k, v]) => `    --ea-${k}-color: ${v};`).join("\n")}
     display: block;
   }
 `;
@@ -1666,25 +1671,34 @@ function arrangeRoomPage(view, areaId, hass, opts) {
  * presence, average temperature and humidity, lights on (only while any are), total power.
  */
 function floorBadges(hass, floorId) {
+  // Same icons and colours as the room cards and room strip (EA_COLORS), and HA's own
+  // red/indigo for temperature and humidity, as on its room pages. HA only applies a
+  // badge colour while the entity is active, so an empty floor shows neutral like a room.
   const id = (domain, cat) => `${domain}.overview_extras_floor_${floorId}_${cat}`;
   const has = (e) => !!hass.states?.[e];
   const more = { action: "more-info" };
   const badges = [];
   const presence = id("binary_sensor", "presence");
-  if (has(presence)) badges.push({ type: "entity", entity: presence, show_state: false, tap_action: more });
-  for (const [cat, color] of [["temperature", "red"], ["humidity", "indigo"]]) {
-    const e = id("sensor", cat);
-    if (has(e)) badges.push({ type: "entity", entity: e, color, tap_action: more });
+  if (has(presence)) {
+    const on = { condition: "state", entity: presence, state: "on" };
+    badges.push(
+      { type: "entity", entity: presence, icon: "mdi:home-account", color: EA_COLORS.presence, show_state: false, tap_action: more, visibility: [on] },
+      { type: "entity", entity: presence, icon: "mdi:home-outline", show_state: false, tap_action: more, visibility: [{ condition: "not", conditions: [on] }] }
+    );
   }
+  const temp = id("sensor", "temperature");
+  if (has(temp)) badges.push({ type: "entity", entity: temp, icon: "mdi:thermometer", color: "red", tap_action: more });
+  const hum = id("sensor", "humidity");
+  if (has(hum)) badges.push({ type: "entity", entity: hum, icon: "mdi:water-percent", color: "indigo", tap_action: more });
   const lights = id("sensor", "lights");
   if (has(lights)) {
     badges.push({
-      type: "entity", entity: lights, icon: "mdi:lightbulb-group", color: "amber", tap_action: more,
+      type: "entity", entity: lights, icon: "mdi:lightbulb", color: EA_COLORS.light, tap_action: more,
       visibility: [{ condition: "numeric_state", entity: lights, above: 0 }],
     });
   }
   const power = id("sensor", "power");
-  if (has(power)) badges.push({ type: "entity", entity: power, color: "orange", tap_action: more });
+  if (has(power)) badges.push({ type: "entity", entity: power, icon: "mdi:flash", color: EA_COLORS.power, tap_action: more });
   return badges;
 }
 
