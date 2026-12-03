@@ -1502,20 +1502,36 @@ async function fetchSources(hass) {
 /* Names without the room (or floor) in them                                 */
 /* ------------------------------------------------------------------------ */
 
-const SEP = "\\s\\-–—:·|/,";
+const SEP = "\\s\\-–—:·|/,_";
 const escRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const isSep = (c) => c === undefined || new RegExp(`[${SEP}()]`, "u").test(c);
 
 /**
- * "Kitchen Ceiling Light" in the Kitchen -> "Ceiling Light". The place name must be a whole
- * word (or words). Returns null when nothing would be left ("Kitchen" in the Kitchen).
+ * "Kitchen Ceiling Light" in the Kitchen -> "Ceiling Light". The place name must be whole
+ * word(s), written with spaces, separators or CamelCase: "LivingRoomLamp", "living_room_lamp"
+ * and "Living Room Lamp" all become "Lamp" in the Living Room, but "Kitchenette" stays.
+ * Returns null when nothing would be left ("Kitchen" in the Kitchen).
  */
 function stripPlaceName(name, place) {
   if (typeof name !== "string" || !name || !place) return name;
-  const re = new RegExp(`(^|[${SEP}(])${escRe(place.trim())}(?:'s|’s)?(?=$|[${SEP})])`, "giu");
-  if (!re.test(name)) return name;
-  re.lastIndex = 0;
-  let out = name
-    .replace(re, "$1")
+  const words = place.trim().split(new RegExp(`[${SEP}]+`, "u")).filter(Boolean);
+  if (!words.length) return name;
+  const re = new RegExp(`${words.map(escRe).join(`[${SEP}]*`)}(?:'s|’s)?`, "giu");
+  let changed = false;
+  let out = name.replace(re, (match, offset, str) => {
+    const before = str[offset - 1];
+    const after = str[offset + match.length];
+    // Starts a word: at the start, after a separator, or a capital after lower case ("MyKitchen").
+    const startOk = isSep(before) || (/[\p{Ll}\d]/u.test(before) && /^\p{Lu}/u.test(match));
+    // Ends a word: at the end, before a separator, or before a capital ("KitchenLight").
+    // Not before a digit: "Bedroom1" is likely another room.
+    const endOk = isSep(after) || /\p{Lu}/u.test(after);
+    if (!startOk || !endOk) return match;
+    changed = true;
+    return isSep(before) || isSep(after) ? "" : " "; // "MyKitchenLight" -> "My Light"
+  });
+  if (!changed) return name;
+  out = out
     .replace(/\(\s*\)/g, "")
     .replace(/\s{2,}/g, " ")
     .replace(new RegExp(`^[${SEP}]+|[${SEP}]+$`, "gu"), "")

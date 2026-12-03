@@ -21,7 +21,7 @@ It doesn't replace or copy the Overview. Home Assistant still builds its own Ove
 
 Each **room page** also gets a status strip at the top. For example: "2/3 on · Occupied (or Clear · 12m ago) · 186 W · → 20° · Window · Planet Earth III · ⚠ Leak · 🪫 1".
 
-On **room pages**, device names leave out the room's name, so "Kitchen Ceiling Light" shows as "Ceiling Light" in the Kitchen. Device section headings get the same treatment.
+On **room pages**, device names leave out the room's name, so "Kitchen Ceiling Light" shows as "Ceiling Light" in the Kitchen. Names written without spaces count too: "LivingRoomLamp" and "living_room_lamp" become "Lamp" in the Living Room. It only removes whole words, so "Kitchenette" stays. Device section headings get the same treatment.
 
 ### Rearranging a room page
 
