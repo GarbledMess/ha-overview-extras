@@ -264,7 +264,11 @@
         const st = hass.states[b.entity]; if (!st) continue;
         const sp = document.createElement("span"); sp.className = "hbadge";
         sp.style.cssText = "margin-left:10px;font-size:12px;padding:2px 8px;border-radius:10px;border:1px solid var(--divider-color);color:var(--primary-text-color)";
-        sp.textContent = b.entity.includes("presence") ? (st.state === "on" ? "● occupied" : "○ clear") : `${b.entity.split("_").pop()}: ${st.state}${st.attributes.unit_of_measurement || ""}`;
+        const kind = b.entity.split("_").pop();
+        const icon = { presence: st.state === "on" ? "mdi:home-account" : "mdi:home-outline", temperature: "mdi:thermometer", humidity: "mdi:water-percent", lights: "mdi:lightbulb-group", power: "mdi:flash" }[kind];
+        const color = { presence: st.state === "on" ? "#4caf50" : "#9e9e9e", temperature: "#f44336", humidity: "#3f51b5", lights: "#ffc107", power: "#ff9800" }[kind];
+        sp.style.cssText += `;display:inline-flex;align-items:center;gap:4px;--mdc-icon-size:16px;font-weight:500`;
+        sp.innerHTML = `<ha-icon icon="${icon}" style="color:${color}"></ha-icon>${kind === "presence" ? "" : `${st.state}${kind === "lights" ? "" : st.attributes.unit_of_measurement || ""}`}`;
         h.appendChild(sp);
       }
       parent.appendChild(h); return;
