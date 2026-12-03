@@ -2092,7 +2092,8 @@ function patchAreaDialog(cls) {
 /* ------------------------------------------------------------------------ */
 /*
  * HA only ties rooms to floors. Under the floor dialog's list of rooms we add a picker for
- * entities that belong to the floor itself (stairs lights, a whole-floor thermostat...). It saves
+ * entities that belong to the floor itself (stairs lights, a whole-floor thermostat...), and the
+ * sources of the floor's status badges (all included by default; remove what you don't want). It saves
  * as soon as it changes, because the dialog's Save button stays disabled for changes it doesn't
  * know about. Needs the integration; without it, or if HA changes the dialog, nothing is added.
  */
@@ -2104,16 +2105,17 @@ class OverviewExtrasFloorEntities extends HTMLElement {
   }
   set hass(hass) {
     this._hass = hass;
-    const sel = this.shadowRoot.querySelector("ha-selector");
-    if (sel) sel.hass = hass;
+    this.shadowRoot.querySelectorAll("ha-selector").forEach((el) => (el.hass = hass));
+  }
+  async _fetch() {
+    return this._hass.callWS({ type: "overview_extras/floor_sources", floor_id: this.floorId });
   }
   async load(hass, floorId) {
     this._hass = hass;
     this.floorId = floorId;
     let data;
     try {
-      data = await hass.callWS({ type: "overview_extras/arrangement" });
-      if (!hass.user?.is_admin) throw new Error("admins only");
+      data = await this._fetch();
     } catch (e) {
       this.remove(); // integration not set up, or not an admin
       return;
@@ -2126,33 +2128,70 @@ class OverviewExtrasFloorEntities extends HTMLElement {
         :host { display: block; }
         h3 { margin: var(--ha-space-4, 16px) 0 var(--ha-space-1, 4px); font-size: var(--ha-font-size-l, 16px); font-weight: var(--ha-font-weight-medium, 500); color: var(--primary-text-color); }
         .description { margin: 0 0 var(--ha-space-2, 8px); color: var(--secondary-text-color); font-size: var(--ha-font-size-s, 12px); }
+        ha-selector { display: block; margin-bottom: var(--ha-space-4, 16px); }
         .status { min-height: 16px; font-size: var(--ha-font-size-s, 12px); color: var(--secondary-text-color); }
         .status.error { color: var(--error-color, #db4437); }
       </style>
       <h3>Entities on this floor</h3>
-      <p class="description">Shown under this floor on the Overview, after its rooms. For things that belong to the whole floor rather than one room. Saved straight away (Overview Extras).</p>`;
+      <p class="description">For things that belong to the whole floor rather than one room. Shown under this floor on the Overview, after its rooms.</p>
+      <div class="tied"></div>
+      <h3>Floor status sources</h3>
+      <p class="description">The floor's status badges on the Overview use every matching sensor on the floor, and new ones join automatically. Remove any you don't want.</p>
+      <div class="sources"></div>
+      <div class="status"></div>`;
+    this._status = this.shadowRoot.querySelector(".status");
+    const tied = this._selector({ entity: { multiple: true } }, data.floor_entities || [], "Entities", "", async (value) =>
+      this._save({ type: "overview_extras/set_floor_entities", floor_id: this.floorId, entity_ids: value }, true)
+    );
+    this.shadowRoot.querySelector(".tied").appendChild(tied);
+    this._renderSources(data);
+  }
+  _selector(selector, value, label, helper, onChange) {
     const el = document.createElement("ha-selector");
-    el.hass = hass;
-    el.selector = { entity: { multiple: true } };
-    el.value = data?.floor_entities?.[floorId] || [];
-    const status = document.createElement("div");
-    status.className = "status";
-    el.addEventListener("value-changed", async (ev) => {
+    el.hass = this._hass;
+    el.selector = selector;
+    el.value = value;
+    el.label = label;
+    if (helper) el.helper = helper;
+    el.addEventListener("value-changed", (ev) => {
       ev.stopPropagation(); // keep it away from the dialog's own handlers
-      const value = ev.detail.value || [];
-      el.value = value;
-      status.className = "status";
-      status.textContent = "Saving…";
-      try {
-        await this._hass.callWS({ type: "overview_extras/set_floor_entities", floor_id: this.floorId, entity_ids: value });
-        forgetArrangement();
-        status.textContent = "Saved. Refresh the Overview to see it.";
-      } catch (e) {
-        status.className = "status error";
-        status.textContent = `Couldn't save: ${e?.message || e}`;
-      }
+      el.value = ev.detail.value || [];
+      onChange(el.value);
     });
-    this.shadowRoot.append(el, status);
+    return el;
+  }
+  _renderSources(data) {
+    const box = this.shadowRoot.querySelector(".sources");
+    box.replaceChildren();
+    this._selected = {};
+    const cats = Object.keys(SOURCE_LABELS).filter((c) => data.candidates?.[c]?.length);
+    if (!cats.length) {
+      box.innerHTML = `<p class="description">Nothing yet: no presence, temperature, humidity, power or light entities in this floor's rooms.</p>`;
+      return;
+    }
+    for (const cat of cats) {
+      const removed = data.excluded?.[cat] || [];
+      this._selected[cat] = data.candidates[cat].filter((e) => !removed.includes(e));
+      const el = this._selector({ entity: { multiple: true, include_entities: data.candidates[cat] } }, this._selected[cat], SOURCE_LABELS[cat][0], SOURCE_LABELS[cat][1].replace("room", "floor"), (value) => {
+        this._selected[cat] = value;
+        this._save({ type: "overview_extras/set_floor_sources", floor_id: this.floorId, selected: { ...this._selected } });
+      });
+      box.appendChild(el);
+    }
+  }
+  /** Save straight away: the dialog's own Save stays disabled for changes it doesn't track. */
+  async _save(msg, refreshSources = false) {
+    this._status.className = "status";
+    this._status.textContent = "Saving…";
+    try {
+      await this._hass.callWS(msg);
+      forgetArrangement();
+      if (refreshSources) this._renderSources(await this._fetch()); // newly tied sensors join the sources
+      this._status.textContent = "Saved. Refresh the Overview to see it.";
+    } catch (e) {
+      this._status.className = "status error";
+      this._status.textContent = `Couldn't save: ${e?.message || e}`;
+    }
   }
 }
 customElements.get("overview-extras-floor-entities") ||

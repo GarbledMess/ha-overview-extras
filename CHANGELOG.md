@@ -4,8 +4,8 @@
 
 - **Shorter names on room pages.** The room's name is left out of device names and device section headings, so "Kitchen Ceiling Light" shows as "Ceiling Light" in the Kitchen. Turn it off under General settings.
 - **Rearrange room pages.** Admins get a **Rearrange** button at the top of each room page: drag sections and devices into the order you want and press Save. It's saved in Home Assistant, so it sticks across reloads and devices. **Reset** goes back to the built-in order.
-- **Entities on floors.** Tie entities straight to a floor, in the floor's own settings (Edit floor → **Entities on this floor**) or Configure → **Floor entities**. They show under the floor on the Overview, after its rooms.
-- **Floor status badges.** Each floor's heading on the Overview shows presence, average temperature and humidity, lights on and total power for the whole floor. New entities: `binary_sensor.overview_extras_floor_<floor>_presence` and `sensor.overview_extras_floor_<floor>_{temperature,humidity,power,lights}`.
+- **Entities on floors.** Tie entities straight to a floor, in the floor's own settings (Edit floor → **Entities on this floor**) or Configure → **Floors**. They show under the floor on the Overview, after its rooms.
+- **Floor status badges.** Each floor's heading on the Overview shows presence, average temperature and humidity, lights on and total power for the whole floor. Every matching sensor on the floor is included automatically (new ones too). Remove any you don't want in the floor's settings (Edit floor → **Floor status sources**) or Configure → **Floors**. New entities: `binary_sensor.overview_extras_floor_<floor>_presence` and `sensor.overview_extras_floor_<floor>_{temperature,humidity,power,lights}`.
 - New settings under General settings for all of the above (all on by default).
 
 **After updating:** restart Home Assistant, then refresh the browser or app.

@@ -18,7 +18,7 @@
         "description": "Changes apply after you save and refresh the browser or app.",
         "menu_options": {
           "room_sources": "Room sources",
-          "floor_entities": "Floor entities",
+          "floor_entities": "Floors",
           "settings": "General settings",
           "save": "Save and close"
         }
@@ -70,17 +70,22 @@
         }
       },
       "floor_entities": {
-        "title": "Floor entities",
-        "description": "Home Assistant only ties rooms to floors. Pick a floor to tie entities straight to it, such as stairs lights or a thermostat that covers the whole floor. They're shown under that floor on the Overview. You can also do this in the floor's own settings (Settings → Areas, labels & zones → the floor's ⋮ → Edit floor).",
+        "title": "Floors",
+        "description": "Pick a floor. Each floor's status badges (presence, average temperature and humidity, lights on, total power) automatically use every matching sensor in its rooms, including new ones. On the next screen you can remove any you don't want, and tie entities straight to the floor, such as stairs lights or a thermostat for the whole floor. Tied entities show under that floor on the Overview. You can also change all of this in the floor's own settings (Settings → Areas, labels & zones → the floor's ⋮ → Edit floor).",
         "data": {
           "floor": "Floor"
         }
       },
       "floor": {
-        "title": "Entities on {floor}",
-        "description": "These are shown under {floor} on the Overview, after its rooms, in this order.",
+        "title": "{floor}",
+        "description": "Everything on {floor} is included in its status badges by default, and new sensors join automatically. Remove any you don't want.",
         "data": {
-          "entities": "Entities"
+          "entities": "Entities tied to this floor (shown under it on the Overview)",
+          "temperature": "Temperature (averaged)",
+          "humidity": "Humidity (averaged)",
+          "power": "Power (totalled)",
+          "presence": "Presence (occupied if any is on)",
+          "lights": "Lights (counted)"
         }
       }
     },

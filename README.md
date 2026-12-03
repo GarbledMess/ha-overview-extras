@@ -34,7 +34,9 @@ Each floor's heading on the Overview gets status badges for the whole floor: pre
 - `binary_sensor.overview_extras_floor_<floor>_presence`
 - `sensor.overview_extras_floor_<floor>_temperature`, `..._humidity`, `..._power`, `..._lights`
 
-Home Assistant only ties *rooms* to floors. Overview Extras also lets you tie **entities** straight to a floor, for things that belong to the whole floor rather than one room, such as a stairs light or a whole-floor thermostat. Open the floor's settings (Settings → Areas, labels & zones → the floor's ⋮ → **Edit floor**) and pick them under **Entities on this floor**. They save straight away. You can also use Configure → **Floor entities**. They're shown under the floor on the Overview, after its rooms, and they count towards the floor's status badges. A floor with no rooms gets a section of its own.
+Like room sources, every matching sensor on the floor is included automatically, and new ones join on their own. To leave some out (say a motion sensor the cat keeps setting off), open the floor's settings (Edit floor) and remove them under **Floor status sources**, or use Configure → **Floors**. Removing a sensor from a floor doesn't remove it from its room.
+
+Home Assistant only ties *rooms* to floors. Overview Extras also lets you tie **entities** straight to a floor, for things that belong to the whole floor rather than one room, such as a stairs light or a whole-floor thermostat. Open the floor's settings (Settings → Areas, labels & zones → the floor's ⋮ → **Edit floor**) and pick them under **Entities on this floor**. They save straight away. You can also use Configure → **Floors**. They're shown under the floor on the Overview, after its rooms, and they count towards the floor's status badges. A floor with no rooms gets a section of its own.
 
 Everything populates from your areas, devices and entities. An entity belongs to a room if it, or its device, is assigned to that area. Hidden, diagnostic and config entities are ignored.
 
@@ -49,7 +51,7 @@ To remove it, delete the integration under Devices & services.
 
 ## Settings
 
-Go to Settings → Devices & services → Overview Extras → **Configure**. It has three screens: **Room sources**, **Floor entities** and **General settings**. Press **Save and close** when you're done, then refresh the browser or app.
+Go to Settings → Devices & services → Overview Extras → **Configure**. It has three screens: **Room sources**, **Floors** and **General settings**. Press **Save and close** when you're done, then refresh the browser or app.
 
 ### Room sources
 

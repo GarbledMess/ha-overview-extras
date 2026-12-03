@@ -53,6 +53,9 @@ CONF_ARRANGE = "arrange"
 CONF_FLOOR_ENTITIES = "floor_entities"
 # Overview: status badges on each floor's heading (presence, average temperature...).
 CONF_FLOOR_STATUS = "floor_status"
+# Per-floor sources for the floor summaries, like rooms: only what was *removed* is stored,
+# so everything on the floor is included automatically. {floor_id: {category: [entity_id]}}
+CONF_FLOOR_SOURCES_EXCLUDED = "floor_sources_excluded"
 
 # Saved device order per room, in .storage (changes often; doesn't need a reload).
 LAYOUT_STORAGE_KEY = f"{DOMAIN}.layout"

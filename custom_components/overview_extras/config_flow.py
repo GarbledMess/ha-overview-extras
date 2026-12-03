@@ -30,7 +30,7 @@ from homeassistant.helpers.selector import (
     SelectSelectorMode,
 )
 
-from .sources import apply_selection, candidates_by_area
+from .sources import apply_selection, candidates_by_area, floor_candidates
 from .const import (
     BADGE_OPTIONS,
     CONF_AREA_STRIP,
@@ -38,6 +38,7 @@ from .const import (
     CONF_BADGES,
     CONF_EXCLUDE_ENTITIES,
     CONF_FLOOR_ENTITIES,
+    CONF_FLOOR_SOURCES_EXCLUDED,
     CONF_FLOOR_STATUS,
     CONF_MAX_BADGES,
     CONF_QUICK_LABELS,
@@ -152,20 +153,29 @@ class OverviewExtrasOptionsFlow(OptionsFlowWithReload):
         )
 
     async def async_step_floor(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        """Choose the entities shown on this floor of the Overview."""
+        """Entities tied to the floor, and which of the floor's sensors feed its status badges."""
         from . import set_floor_entities  # avoid an import cycle at module load
 
         floor_id = self._floor_id
+        candidates = floor_candidates(self.hass, self._opts).get(floor_id, {c: [] for c in CATEGORIES})
         if user_input is not None:
-            self._options = set_floor_entities(self._opts, floor_id, user_input.get("entities", []))
+            selected = {c: user_input.get(c, []) for c in CATEGORIES if candidates.get(c)}
+            options = apply_selection(self._opts, floor_id, candidates, selected, CONF_FLOOR_SOURCES_EXCLUDED)
+            self._options = set_floor_entities(options, floor_id, user_input.get("entities", []))
             return await self.async_step_init()
         floor = fr.async_get(self.hass).async_get_floor(floor_id)
         current = self._opts.get(CONF_FLOOR_ENTITIES, {}).get(floor_id, [])
+        removed = self._opts.get(CONF_FLOOR_SOURCES_EXCLUDED, {}).get(floor_id, {})
+        fields: dict = {vol.Optional("entities", default=current): EntitySelector(EntitySelectorConfig(multiple=True))}
+        for cat in CATEGORIES:
+            if candidates.get(cat):
+                default = [e for e in candidates[cat] if e not in removed.get(cat, [])]
+                fields[vol.Optional(cat, default=default)] = EntitySelector(
+                    EntitySelectorConfig(include_entities=candidates[cat], multiple=True)
+                )
         return self.async_show_form(
             step_id="floor",
-            data_schema=vol.Schema(
-                {vol.Optional("entities", default=current): EntitySelector(EntitySelectorConfig(multiple=True))}
-            ),
+            data_schema=vol.Schema(fields),
             description_placeholders={"floor": floor.name if floor else floor_id},
         )
 

@@ -13,6 +13,7 @@
   window.calls = [];
   window.hass = { callWS: async (m) => { window.calls.push(m);
     if (m.type === "overview_extras/area_sources") return { candidates: { temperature: ["sensor.lr_temp_1", "sensor.lr_temp_2", "sensor.radiator_temp"], humidity: ["sensor.lr_hum"], power: ["sensor.tv_power", "sensor.amp_power"], presence: ["binary_sensor.lr_mmwave"], lights: [] }, excluded: { temperature: ["sensor.radiator_temp"] } };
+    if (m.type === "overview_extras/floor_sources") return { candidates: { temperature: ["sensor.bed_temp", "sensor.office_temp"], presence: ["binary_sensor.bed_presence", "binary_sensor.office_mmwave"], lights: ["light.bedside"] }, excluded: {}, floor_entities: ["light.stairs"] };
     return {}; } };
 </script>
 <script type="module">
@@ -36,6 +37,22 @@
   const d = document.createElement("dialog-area-registry-detail");
   document.body.appendChild(d);
   d.show();
+  // Mimics HA's dialog-floor-registry-detail: the rooms list ends with an ha-area-picker.
+  class FakeFloorDialog extends HTMLElement {
+    constructor() { super(); this.attachShadow({ mode: "open" }); }
+    get renderRoot() { return this.shadowRoot; }
+    show() {
+      this._params = { entry: { floor_id: "upstairs" } };
+      this.hass = window.hass;
+      this.shadowRoot.innerHTML = `<h3>Edit floor</h3><div class="form"><h3>Areas</h3><ha-area-picker></ha-area-picker><h3>Aliases</h3></div><button disabled>Save</button>`;
+      this.updated(new Map());
+    }
+    updated() {}
+  }
+  customElements.define("dialog-floor-registry-detail", FakeFloorDialog);
+  const f = document.createElement("dialog-floor-registry-detail");
+  document.body.appendChild(f);
+  f.show();
   await new Promise((r) => setTimeout(r, 300));
   window.ready = true;
 </script></head><body></body></html>

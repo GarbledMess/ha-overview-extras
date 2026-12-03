@@ -169,3 +169,46 @@ async def test_floor_summaries(hass: HomeAssistant, hass_ws_client) -> None:
 
     # Floors never become a room's own temperature sensor
     assert area_reg.async_get_area(bed.id).temperature_entity_id == f"sensor.{DOMAIN}_{bed.id}_temperature"
+
+
+async def test_floor_sources_auto_with_exclusions(hass: HomeAssistant, hass_ws_client) -> None:
+    """Every matching sensor on a floor feeds it by default (new ones too); removals are remembered."""
+    from homeassistant.helpers import area_registry as ar, entity_registry as er
+
+    assert await async_setup_component(hass, "frontend", {})
+    floor = fr.async_get(hass).async_create("Upstairs", level=1)
+    area_reg = ar.async_get(hass)
+    ent_reg = er.async_get(hass)
+    bed = area_reg.async_create("Bedroom", floor_id=floor.floor_id)
+
+    def occupancy(object_id, state):
+        e = ent_reg.async_get_or_create("binary_sensor", "test", object_id, suggested_object_id=object_id, original_device_class="occupancy")
+        ent_reg.async_update_entity(e.entity_id, area_id=bed.id)
+        hass.states.async_set(e.entity_id, state, {"device_class": "occupancy"})
+        return e.entity_id
+
+    radar = occupancy("bed_radar", "off")
+    pir = occupancy("bed_pir", "on")  # false positives from the cat
+
+    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": config_entries.SOURCE_USER})
+    await hass.config_entries.flow.async_configure(result["flow_id"], {})
+    await hass.async_block_till_done()
+    presence_id = f"binary_sensor.{DOMAIN}_floor_{floor.floor_id}_presence"
+    assert hass.states.get(presence_id).state == "on"
+    assert set(hass.states.get(presence_id).attributes["sources"]) == {radar, pir}
+
+    client = await hass_ws_client(hass)
+    await client.send_json_auto_id({"type": "overview_extras/floor_sources", "floor_id": floor.floor_id})
+    msg = await client.receive_json()
+    assert set(msg["result"]["candidates"]["presence"]) == {radar, pir}
+    assert msg["result"]["excluded"] == {}
+
+    # Remove the PIR from the floor only
+    await client.send_json_auto_id({"type": "overview_extras/set_floor_sources", "floor_id": floor.floor_id, "selected": {"presence": [radar]}})
+    msg = await client.receive_json()
+    assert msg["result"]["excluded"] == {"presence": [pir]}
+    await hass.async_block_till_done()
+    assert hass.states.get(presence_id).state == "off"
+    assert hass.states.get(presence_id).attributes["sources"] == [radar]
+    # ...the room still uses it
+    assert hass.states.get(f"binary_sensor.{DOMAIN}_{bed.id}_presence").state == "on"
