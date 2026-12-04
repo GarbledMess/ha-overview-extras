@@ -1,7 +1,7 @@
 """Constants for Overview Extras."""
 
 DOMAIN = "overview_extras"
-VERSION = "0.7.2"
+VERSION = "0.7.3"
 
 URL_BASE = "/overview_extras"
 JS_FILE = "overview-extras.js"

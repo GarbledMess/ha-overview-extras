@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.3
+
+- **If Save in Edit floor is still greyed out after updating, refresh the page.** The 0.7.2 fix is in the new copy of Overview Extras' script, but a browser or the Home Assistant app can keep running the old copy from its offline cache. Overview Extras now spots this: you get a "refresh the page" message, and Edit floor and room settings show a note until you do. In the Home Assistant app, use Settings → Companion app → Debugging → Reset frontend cache.
+
+**After updating:** restart Home Assistant, then refresh the browser or app.
+
 ## 0.7.2
 
 - **Fixed: Configure → Floors showed an empty dialog** on Home Assistant 2026.12. The floor is now picked from a dropdown, and the next screen (entities on the floor and its status sources) works as before.
