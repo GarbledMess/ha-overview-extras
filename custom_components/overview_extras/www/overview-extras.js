@@ -10,7 +10,7 @@
  * No build step, no dependencies. Load as a dashboard resource (type: module).
  */
 
-const VERSION = "0.7.1";
+const VERSION = "0.7.2";
 
 /* ------------------------------------------------------------------------ */
 /* Constants                                                                 */
@@ -1990,6 +1990,36 @@ function patchStrategyClass(name, cls) {
   cls.__enhancedAreasPatched = true;
 }
 
+/**
+ * HA's registry dialogs (2026.12) keep Save disabled until their own fields change ("dirty
+ * tracking"). Our panels report their pending changes through the dialog's _currentState, so a
+ * change in them enables Save, and they save when the dialog's Save succeeds.
+ */
+function oePanel(dialog, tag) {
+  return (dialog.renderRoot || dialog.shadowRoot)?.querySelector(tag) || null;
+}
+function patchDirtyState(proto, tag) {
+  const orig = proto._currentState;
+  if (typeof orig !== "function") return;
+  proto._currentState = function (...args) {
+    const state = orig.apply(this, args);
+    const pending = oePanel(this, tag)?.pending;
+    return pending ? { ...state, overviewExtras: pending } : state;
+  };
+}
+function markDialogDirty(panel) {
+  // Walk up out of our shadow root to the dialog that hosts us.
+  let node = panel;
+  while (node && !(node.host && typeof node.host._updateDirtyState === "function")) node = node.parentNode || node.host;
+  const dialog = node?.host;
+  if (!dialog) return;
+  try {
+    dialog._updateDirtyState(dialog._currentState());
+  } catch (e) {
+    console.warn("[overview-extras] dirty state", e);
+  }
+}
+
 /* ------------------------------------------------------------------------ */
 /* Room sources inside HA's own room (area) settings dialog                  */
 /* ------------------------------------------------------------------------ */
@@ -2060,13 +2090,19 @@ class OverviewExtrasAreaSources extends HTMLElement {
         this._values[cat] = ev.detail.value || [];
         el.value = this._values[cat];
         this.selected = { ...this._values };
+        markDialogDirty(this);
       });
       this.shadowRoot.appendChild(el);
     }
   }
+  get pending() {
+    return this.selected;
+  }
   async save() {
     if (!this.selected) return;
     await this._hass.callWS({ type: "overview_extras/set_area_sources", area_id: this.areaId, selected: this.selected });
+    this.selected = null;
+    forgetArrangement();
   }
 }
 customElements.get("overview-extras-area-sources") ||
@@ -2114,6 +2150,7 @@ function patchAreaDialog(cls) {
     }
     return result;
   };
+  patchDirtyState(proto, "overview-extras-area-sources");
   cls.__enhancedAreasPatched = true;
 }
 
@@ -2132,20 +2169,24 @@ class OverviewExtrasFloorEntities extends HTMLElement {
   constructor() {
     super();
     this.attachShadow({ mode: "open" });
+    this._tied = null; // [ids] once changed
+    this._sources = null; // {cat: [ids]} once changed
   }
   set hass(hass) {
     this._hass = hass;
     this.shadowRoot.querySelectorAll("ha-selector").forEach((el) => (el.hass = hass));
   }
-  async _fetch() {
-    return this._hass.callWS({ type: "overview_extras/floor_sources", floor_id: this.floorId });
+  /** What the user changed and hasn't saved yet (null if nothing). */
+  get pending() {
+    if (!this._tied && !this._sources) return null;
+    return { tied: this._tied, sources: this._sources };
   }
   async load(hass, floorId) {
     this._hass = hass;
     this.floorId = floorId;
     let data;
     try {
-      data = await this._fetch();
+      data = await hass.callWS({ type: "overview_extras/floor_sources", floor_id: floorId });
     } catch (e) {
       this.remove(); // integration not set up, or not an admin
       return;
@@ -2159,22 +2200,36 @@ class OverviewExtrasFloorEntities extends HTMLElement {
         h3 { margin: var(--ha-space-4, 16px) 0 var(--ha-space-1, 4px); font-size: var(--ha-font-size-l, 16px); font-weight: var(--ha-font-weight-medium, 500); color: var(--primary-text-color); }
         .description { margin: 0 0 var(--ha-space-2, 8px); color: var(--secondary-text-color); font-size: var(--ha-font-size-s, 12px); }
         ha-selector { display: block; margin-bottom: var(--ha-space-4, 16px); }
-        .status { min-height: 16px; font-size: var(--ha-font-size-s, 12px); color: var(--secondary-text-color); }
-        .status.error { color: var(--error-color, #db4437); }
       </style>
       <h3>Entities on this floor</h3>
       <p class="description">For things that belong to the whole floor rather than one room. Shown under this floor on the Overview, after its rooms.</p>
       <div class="tied"></div>
       <h3>Floor status sources</h3>
       <p class="description">The floor's status badges on the Overview use every matching sensor on the floor, and new ones join automatically. Remove any you don't want.</p>
-      <div class="sources"></div>
-      <div class="status"></div>`;
-    this._status = this.shadowRoot.querySelector(".status");
-    const tied = this._selector({ entity: { multiple: true } }, data.floor_entities || [], "Entities", "", async (value) =>
-      this._save({ type: "overview_extras/set_floor_entities", floor_id: this.floorId, entity_ids: value }, true)
+      <div class="sources"></div>`;
+    this.shadowRoot.querySelector(".tied").appendChild(
+      this._selector({ entity: { multiple: true } }, data.floor_entities || [], "Entities", "", (value) => {
+        this._tied = value;
+      })
     );
-    this.shadowRoot.querySelector(".tied").appendChild(tied);
-    this._renderSources(data);
+    const box = this.shadowRoot.querySelector(".sources");
+    const cats = Object.keys(SOURCE_LABELS).filter((c) => data.candidates?.[c]?.length);
+    if (!cats.length) {
+      box.innerHTML = `<p class="description">Nothing yet: no presence, temperature, humidity, power or light entities in this floor's rooms.</p>`;
+      return;
+    }
+    const selected = {};
+    for (const cat of cats) {
+      const removed = data.excluded?.[cat] || [];
+      selected[cat] = data.candidates[cat].filter((e) => !removed.includes(e));
+      const helper = SOURCE_LABELS[cat][1].replace("room", "floor");
+      box.appendChild(
+        this._selector({ entity: { multiple: true, include_entities: data.candidates[cat] } }, selected[cat], SOURCE_LABELS[cat][0], helper, (value) => {
+          selected[cat] = value;
+          this._sources = { ...selected };
+        })
+      );
+    }
   }
   _selector(selector, value, label, helper, onChange) {
     const el = document.createElement("ha-selector");
@@ -2182,46 +2237,26 @@ class OverviewExtrasFloorEntities extends HTMLElement {
     el.selector = selector;
     el.value = value;
     el.label = label;
+    el.required = false; // an empty list is fine; HA otherwise marks the picker with a *
     if (helper) el.helper = helper;
     el.addEventListener("value-changed", (ev) => {
       ev.stopPropagation(); // keep it away from the dialog's own handlers
       el.value = ev.detail.value || [];
       onChange(el.value);
+      markDialogDirty(this); // enables the dialog's Save
     });
     return el;
   }
-  _renderSources(data) {
-    const box = this.shadowRoot.querySelector(".sources");
-    box.replaceChildren();
-    this._selected = {};
-    const cats = Object.keys(SOURCE_LABELS).filter((c) => data.candidates?.[c]?.length);
-    if (!cats.length) {
-      box.innerHTML = `<p class="description">Nothing yet: no presence, temperature, humidity, power or light entities in this floor's rooms.</p>`;
-      return;
+  /** Called after the dialog's own Save succeeds. Sources first, so newly tied sensors join them. */
+  async save() {
+    if (this._sources) {
+      await this._hass.callWS({ type: "overview_extras/set_floor_sources", floor_id: this.floorId, selected: this._sources });
     }
-    for (const cat of cats) {
-      const removed = data.excluded?.[cat] || [];
-      this._selected[cat] = data.candidates[cat].filter((e) => !removed.includes(e));
-      const el = this._selector({ entity: { multiple: true, include_entities: data.candidates[cat] } }, this._selected[cat], SOURCE_LABELS[cat][0], SOURCE_LABELS[cat][1].replace("room", "floor"), (value) => {
-        this._selected[cat] = value;
-        this._save({ type: "overview_extras/set_floor_sources", floor_id: this.floorId, selected: { ...this._selected } });
-      });
-      box.appendChild(el);
+    if (this._tied) {
+      await this._hass.callWS({ type: "overview_extras/set_floor_entities", floor_id: this.floorId, entity_ids: this._tied });
     }
-  }
-  /** Save straight away: the dialog's own Save stays disabled for changes it doesn't track. */
-  async _save(msg, refreshSources = false) {
-    this._status.className = "status";
-    this._status.textContent = "Saving…";
-    try {
-      await this._hass.callWS(msg);
-      forgetArrangement();
-      if (refreshSources) this._renderSources(await this._fetch()); // newly tied sensors join the sources
-      this._status.textContent = "Saved. Refresh the Overview to see it.";
-    } catch (e) {
-      this._status.className = "status error";
-      this._status.textContent = `Couldn't save: ${e?.message || e}`;
-    }
+    this._tied = this._sources = null;
+    forgetArrangement();
   }
 }
 customElements.get("overview-extras-floor-entities") ||
@@ -2253,6 +2288,23 @@ function patchFloorDialog(cls) {
       console.warn("[overview-extras] floor dialog", e);
     }
   };
+  const origUpdate = proto._updateEntry;
+  if (typeof origUpdate === "function") {
+    proto._updateEntry = async function (...args) {
+      const el = oePanel(this, "overview-extras-floor-entities");
+      const pending = el?.pending;
+      const result = await origUpdate.apply(this, args);
+      if (pending && !this._error) {
+        try {
+          await el.save();
+        } catch (e) {
+          console.warn("[overview-extras] saving floor settings failed", e);
+        }
+      }
+      return result;
+    };
+  }
+  patchDirtyState(proto, "overview-extras-floor-entities");
   cls.__enhancedAreasPatched = true;
 }
 
