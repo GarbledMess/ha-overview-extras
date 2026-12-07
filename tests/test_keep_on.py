@@ -231,14 +231,14 @@ async def test_helpers_added_like_the_browser_does(hass: HomeAssistant, hass_ws_
     # What the browser sends.
     ids = {}
     for kind in ("on", "off"):
-        await client.send_json_auto_id({"type": "input_boolean/create", "name": f"Study light force {kind}", "icon": "mdi:lightbulb-on"})
+        await client.send_json_auto_id({"type": "input_boolean/create", "name": f"Study Light Force {kind.title()}", "icon": "mdi:lightbulb-on"})
         msg = await client.receive_json()
         assert msg["success"], msg
         ids[kind] = f"input_boolean.{msg['result']['id']}"
     await hass.async_block_till_done()
     # Underscores in the ids, spaces in the names.
     assert ids == {"on": "input_boolean.study_light_force_on", "off": "input_boolean.study_light_force_off"}
-    assert hass.states.get(ids["on"]).attributes["friendly_name"] == "Study light force on"
+    assert hass.states.get(ids["on"]).attributes["friendly_name"] == "Study Light Force On"
     http = await hass_client()
     cfg = await (await http.get("/api/config/automation/config/1700000000001")).json()
     cfg["use_blueprint"]["input"]["force_on_entities"] = [ids["on"]]

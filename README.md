@@ -121,7 +121,7 @@ Pressing it turns the room's Force-On helpers on. The blueprint then keeps the l
 - LD2410 Tuner isn't told: holding a light on says nothing about presence.
 - For automations, use the action `overview_extras.keep_lights_on` with `area_id` and `minutes` (0 stops it).
 
-**Helpers are added for you.** Any Unified light automation missing a force-on or force-off helper gets `input_boolean.<room>_light_force_on` and `input_boolean.<room>_light_force_off` (friendly names like "Office light force on"), created and added to the automation the next time an admin opens Home Assistant. The change is saved the same way the automation editor saves, so it shows up there. Helpers that already have those names are reused. Every automation made in the UI is covered; only hand-written automations with no `id` are left alone. Turn the whole feature off under General settings.
+**Helpers are added for you.** Any Unified light automation missing a force-on or force-off helper gets `input_boolean.<room>_light_force_on` and `input_boolean.<room>_light_force_off` (friendly names like "Office Light Force On"), created and added to the automation the next time an admin opens Home Assistant. The change is saved the same way the automation editor saves, so it shows up there. Helpers that already have those names are reused. Every automation made in the UI is covered; only hand-written automations with no `id` are left alone. Turn the whole feature off under General settings.
 
 ## Extras for custom dashboards
 

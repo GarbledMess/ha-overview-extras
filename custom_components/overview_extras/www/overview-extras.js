@@ -525,7 +525,7 @@ const keepOn = {
   /**
    * Give every room's Unified light automation its force-on and force-off helpers, with no
    * button: an admin's browser does it as soon as it loads. It creates any missing
-   * input_boolean.<room>_light_force_on / _force_off (friendly names "<Room> light force on")
+   * input_boolean.<room>_light_force_on / _force_off (friendly names "<Room> Light Force On")
    * and adds them to the automation through the automation editor's own config API. Helpers
    * with those names are reused, so several automations in a room share one pair. The
    * integration hands each automation to one browser at a time.
@@ -543,7 +543,7 @@ const keepOn = {
         const helper = async (kind) => {
           const want = `input_boolean.${slug(name)}_light_force_${kind}`;
           if (hass.states[want]) return want;
-          const item = await hass.callWS({ type: "input_boolean/create", name: `${name} light force ${kind}`, icon: kind === "on" ? "mdi:lightbulb-on" : "mdi:lightbulb-off" });
+          const item = await hass.callWS({ type: "input_boolean/create", name: `${titleCase(name)} Light Force ${kind === "on" ? "On" : "Off"}`, icon: kind === "on" ? "mdi:lightbulb-on" : "mdi:lightbulb-off" });
           added.push(`input_boolean.${item.id}`);
           return `input_boolean.${item.id}`;
         };
@@ -681,6 +681,11 @@ class KeepOnController {
       keepOn.load(hass, true); // picks up the new end time
     }
   }
+}
+
+/** "living room" -> "Living Room": each word capitalised, the rest left as typed. */
+function titleCase(text) {
+  return String(text).replace(/(^|\s)(\S)/g, (m, sp, c) => sp + c.toUpperCase());
 }
 
 /** Like Home Assistant's slugify for plain names: "Living Room" -> "living_room". */
