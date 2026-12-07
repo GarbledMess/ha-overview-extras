@@ -2,8 +2,11 @@
 
 The Unified light blueprint already holds a room's lights on while any of its Force-On
 Entities is on (and stops every automatic off). So "keep the lights on for an hour" is: turn
-those helpers on now, and off again in an hour. Nothing new to create or pick: the rooms come
-from the automations that use the blueprint, by the area of their lights.
+those helpers on now, and off again in an hour. The rooms come from the automations that use
+the blueprint, by the area of their lights.
+
+Missing helpers are added for the user: an admin's browser creates input_booleans and adds them
+to the automation through the automation editor's API (see `setup_candidates` and the frontend).
 
 A timed hold is dropped, without touching anything, once something else turns all its helpers
 off (a Neutral tag, a person, the blueprint's midnight reset). End times are stored, so a hold
@@ -14,6 +17,7 @@ start-up.
 from __future__ import annotations
 
 import logging
+import time
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -101,28 +105,24 @@ def rooms(hass: HomeAssistant) -> dict[str, list[str]]:
 
 
 def setup_candidates(hass: HomeAssistant) -> dict[str, list[dict]]:
-    """Rooms with a Unified light automation but no force-on helper anywhere in the room.
+    """Unified light automations missing a force-on or force-off helper, by room.
 
-    {area_id: [{"entity_id", "id", "name", "force_off"}]}: the automations the room-page Set up
-    button would give helpers to. Only automations the UI can edit (they have an id) qualify.
-    `force_off` says whether the automation already has a force-off helper.
+    {area_id: [{"entity_id", "id", "name", "force_on", "force_off"}]}, where force_on/force_off
+    say which helpers the automation already has. An admin's browser creates the missing ones
+    and adds them. Only automations the automation editor can save qualify: the ones in
+    automations.yaml with an id (every automation made in the UI).
     """
-    have = rooms(hass)
     out: dict[str, list[dict]] = {}
     for entity, inputs in _blueprint_automations(hass):
-        if _helpers(inputs, "force_on_entities") or not entity.unique_id:
+        has_on = bool(_helpers(inputs, "force_on_entities"))
+        has_off = bool(_helpers(inputs, "force_off_entities"))
+        if (has_on and has_off) or not entity.unique_id:
             continue
-        for area_id in _light_areas(hass, inputs):
-            if area_id in have:
-                continue
+        for area_id in sorted(_light_areas(hass, inputs)):
             out.setdefault(area_id, []).append(
-                {
-                    "entity_id": entity.entity_id,
-                    "id": entity.unique_id,
-                    "name": entity.name,
-                    "force_off": bool(_helpers(inputs, "force_off_entities")),
-                }
+                {"entity_id": entity.entity_id, "id": entity.unique_id, "name": entity.name, "force_on": has_on, "force_off": has_off}
             )
+            break  # one room names the helpers
     return out
 
 
@@ -131,6 +131,19 @@ async def _switch(hass: HomeAssistant, service: str, entities: list[str], contex
     for domain in sorted({e.split(".")[0] for e in entities}):
         ids = [e for e in entities if e.startswith(f"{domain}.")]
         await hass.services.async_call(domain, service, {"entity_id": ids}, blocking=True, context=context)
+
+
+CLAIM_SECONDS = 120
+
+
+def claim(hass: HomeAssistant, automation_id: str) -> bool:
+    """Let one browser at a time add helpers to an automation, so two open tabs don't both create them."""
+    claims: dict[str, float] = hass.data[DOMAIN].setdefault("keep_on_claims", {})
+    now = time.monotonic()
+    if claims.get(automation_id, 0) > now:
+        return False
+    claims[automation_id] = now + CLAIM_SECONDS
+    return True
 
 
 class KeepOn:

@@ -165,7 +165,7 @@
     config: { unit_system: { temperature: "°C" }, state: "RUNNING" },
     themes: { darkMode: false },
     calls: [],
-    // ?setup=1: the automation editor's config API, for the Set up button.
+    // ?setup=1: the automation editor's config API, which adds the helpers automatically.
     async callApi(method, path, data) {
       this.calls.push({ api: method, path, data });
       if (method === "GET") return { id: "1700000000001", alias: "Living Room - lights", use_blueprint: { path: "UnifiedLightControl/unified_presence_day_night_light_control.yaml", input: { light_entities: ["light.living_ceiling"] } } };
@@ -192,6 +192,7 @@
       msg.type === "frontend/get_system_data" ? { value: { favorite_entities: [] } }
       : msg.type.startsWith("ld2410_tuner/") ? window.mockTuner(msg)
       : msg.type === "overview_extras/keep_on_rooms" ? (() => { if (!new URLSearchParams(location.search).has("keep")) throw { code: "unknown_command" }; return { rooms: window.mockKeep, setup: window.mockSetup }; })()
+      : msg.type === "overview_extras/keep_on_claim" ? { ok: true }
       : msg.type === "input_boolean/create" ? (() => { const id = msg.name.toLowerCase().replace(/[^a-z0-9]+/g, "_"); S[`input_boolean.${id}`] = { entity_id: `input_boolean.${id}`, state: "off", attributes: { friendly_name: msg.name } }; window.mockHass.calls.push({ ws: msg }); return { id, name: msg.name }; })()
       // As if the user unticked the console's power plug in Configure -> Room sources -> Living Room.
       : msg.type === "overview_extras/sources" ? { excluded: { living_room: { power: ["sensor.console_power"] } } }
@@ -217,11 +218,11 @@
     throw { code: "unknown_command", message: "Unknown command." };
   };
   // ?keep=1: the Living Room's Unified light automation has a Force-On helper.
-  // ?setup=1 instead: its automation has no Force-On helper yet, so admins get the Set up button.
+  // ?setup=1 instead: its automation has no force helpers yet; an admin's browser adds them.
   window.mockKeep = {};
   window.mockSetup = {};
   if (new URLSearchParams(location.search).has("setup")) {
-    window.mockSetup = { living_room: [{ entity_id: "automation.living_room_lights", id: "1700000000001", name: "Living Room - lights", force_off: false }] };
+    window.mockSetup = { living_room: [{ entity_id: "automation.living_room_lights", id: "1700000000001", name: "Living Room - lights", force_on: false, force_off: false }] };
   } else {
     window.mockKeep = { living_room: { entities: ["input_boolean.living_room_light_force_on"], ends: null } };
     S["input_boolean.living_room_light_force_on"] = { entity_id: "input_boolean.living_room_light_force_on", state: "off", attributes: { friendly_name: "Living room light force on" } };
