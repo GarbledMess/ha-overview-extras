@@ -60,6 +60,7 @@ async def test_full_lifecycle(hass: HomeAssistant, hass_client) -> None:
             "show_presence": True,
             "area_strip": True,
             "quick_labels": False,
+            "keep_on": False,
             "set_primary": True,
             "badges": ["lights", "media"],
             "max_badges": 2,
@@ -78,6 +79,7 @@ async def test_full_lifecycle(hass: HomeAssistant, hass_client) -> None:
     assert "badges=lights,media" in url
     assert "max_badges=2" in url
     assert "quick_labels=0" in url
+    assert "keep_on=0" in url
 
     # Removing the integration stops the injection
     assert await hass.config_entries.async_remove(entry.entry_id)

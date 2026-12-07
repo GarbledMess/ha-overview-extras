@@ -39,6 +39,7 @@ from .const import (
     CONF_FLOOR_ENTITIES,
     CONF_FLOOR_SOURCES_EXCLUDED,
     CONF_FLOOR_STATUS,
+    CONF_KEEP_ON,
     CONF_MAX_BADGES,
     CONF_QUICK_LABELS,
     CONF_SHOW_GLOW,
@@ -212,6 +213,7 @@ class OverviewExtrasOptionsFlow(OptionsFlowWithReload):
                 vol.Optional(CONF_ARRANGE, default=o.get(CONF_ARRANGE, True)): BooleanSelector(),
                 vol.Optional(CONF_FLOOR_STATUS, default=o.get(CONF_FLOOR_STATUS, True)): BooleanSelector(),
                 vol.Optional(CONF_QUICK_LABELS, default=o.get(CONF_QUICK_LABELS, True)): BooleanSelector(),
+                vol.Optional(CONF_KEEP_ON, default=o.get(CONF_KEEP_ON, True)): BooleanSelector(),
                 vol.Optional(CONF_SET_PRIMARY, default=o.get(CONF_SET_PRIMARY, True)): BooleanSelector(),
                 vol.Optional(CONF_UPDATE_INTERVAL, default=o.get(CONF_UPDATE_INTERVAL, DEFAULT_UPDATE_INTERVAL)): NumberSelector(
                     NumberSelectorConfig(min=5, max=600, step=5, mode=NumberSelectorMode.BOX, unit_of_measurement="s")
