@@ -165,12 +165,35 @@
     config: { unit_system: { temperature: "°C" }, state: "RUNNING" },
     themes: { darkMode: false },
     calls: [],
-    callService(d, s, data, target) { this.calls.push({ d, s, data, target }); return Promise.resolve(); },
+    // ?setup=1: the automation editor's config API, which adds the helpers automatically.
+    async callApi(method, path, data) {
+      this.calls.push({ api: method, path, data });
+      if (method === "GET") return { id: "1700000000001", alias: "Living Room - lights", use_blueprint: { path: "UnifiedLightControl/unified_presence_day_night_light_control.yaml", input: { light_entities: ["light.living_ceiling"] } } };
+      const input = data.use_blueprint.input;
+      window.mockKeep.living_room = { entities: input.force_on_entities, ends: null };
+      window.mockSetup = {};
+      return { result: "ok" };
+    },
+    callService(d, s, data, target) {
+      this.calls.push({ d, s, data, target });
+      // ?keep=1: the keep-lights-on service turns the room's force-on helper on or off.
+      if (d === "overview_extras" && s === "keep_lights_on") {
+        const room = window.mockKeep[data.area_id];
+        const on = data.minutes > 0;
+        room.ends = on ? new Date(Date.now() + data.minutes * 60000).toISOString() : null;
+        for (const e of room.entities) S[e] = { ...S[e], state: on ? "on" : "off" };
+        for (const el of window.__cards || []) el.hass = this;
+      }
+      return Promise.resolve();
+    },
     user: { is_admin: true },
     tuner: { quick: {} }, // ?tuner=1: as if LD2410 Tuner 1.47+ has radars in these rooms
     callWS: async (msg) =>
       msg.type === "frontend/get_system_data" ? { value: { favorite_entities: [] } }
       : msg.type.startsWith("ld2410_tuner/") ? window.mockTuner(msg)
+      : msg.type === "overview_extras/keep_on_rooms" ? (() => { if (!new URLSearchParams(location.search).has("keep")) throw { code: "unknown_command" }; return { rooms: window.mockKeep, setup: window.mockSetup }; })()
+      : msg.type === "overview_extras/keep_on_claim" ? { ok: true }
+      : msg.type === "input_boolean/create" ? (() => { const id = msg.name.toLowerCase().replace(/[^a-z0-9]+/g, "_"); S[`input_boolean.${id}`] = { entity_id: `input_boolean.${id}`, state: "off", attributes: { friendly_name: msg.name } }; window.mockHass.calls.push({ ws: msg }); return { id, name: msg.name }; })()
       // As if the user unticked the console's power plug in Configure -> Room sources -> Living Room.
       : msg.type === "overview_extras/sources" ? { excluded: { living_room: { power: ["sensor.console_power"] } } }
       : msg.type === "overview_extras/arrangement" ? { areas: JSON.parse(localStorage.getItem("oe-layout") || "{}"), floor_entities: { first: ["light.stairs"], attic: ["fan.attic"] } }
@@ -194,6 +217,16 @@
     }
     throw { code: "unknown_command", message: "Unknown command." };
   };
+  // ?keep=1: the Living Room's Unified light automation has a Force-On helper.
+  // ?setup=1 instead: its automation has no force helpers yet; an admin's browser adds them.
+  window.mockKeep = {};
+  window.mockSetup = {};
+  if (new URLSearchParams(location.search).has("setup")) {
+    window.mockSetup = { living_room: [{ entity_id: "automation.living_room_lights", id: "1700000000001", name: "Living Room - lights", force_on: false, force_off: false }] };
+  } else {
+    window.mockKeep = { living_room: { entities: ["input_boolean.living_room_light_force_on"], ends: null } };
+    S["input_boolean.living_room_light_force_on"] = { entity_id: "input_boolean.living_room_light_force_on", state: "off", attributes: { friendly_name: "Living room light force on" } };
+  }
   if (new URLSearchParams(location.search).has("tuner")) window.mockHass.tuner.quick.living_room = { state: "present", end: Date.now() / 1000 + 250 };
 </script>
 <script type="module">
@@ -286,7 +319,7 @@
     }
     if (!cfg.type.startsWith("custom:")) return;
     const el = document.createElement(cfg.type.slice(7));
-    el.setConfig(cfg); el.hass = hass;
+    el.setConfig(cfg); el.hass = hass; (window.__cards ??= []).push(el);
     const go = cfg.grid_options || el.getGridOptions?.() || {};
     const c = go.columns === "full" ? cols : go.columns || 6;
     el.style.gridColumn = `span ${Math.min(c, cols)}`;

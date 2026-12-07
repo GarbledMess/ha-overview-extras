@@ -1,7 +1,7 @@
 """Constants for Overview Extras."""
 
 DOMAIN = "overview_extras"
-VERSION = "0.7.3"
+VERSION = "0.8.1"
 
 URL_BASE = "/overview_extras"
 JS_FILE = "overview-extras.js"
@@ -60,3 +60,11 @@ CONF_FLOOR_SOURCES_EXCLUDED = "floor_sources_excluded"
 # Saved device order per room, in .storage (changes often; doesn't need a reload).
 LAYOUT_STORAGE_KEY = f"{DOMAIN}.layout"
 LAYOUT_STORAGE_VERSION = 1
+
+# Room pages: "Keep lights on" for a set time, through the room's Unified light force-on helpers.
+CONF_KEEP_ON = "keep_on"
+KEEP_ON_STORAGE_KEY = f"{DOMAIN}.keep_on"
+KEEP_ON_STORAGE_VERSION = 1
+MAX_KEEP_ON_MINUTES = 24 * 60
+# The light blueprint whose Force-On Entities the control turns on (matched on the file name).
+LIGHT_BLUEPRINT = "unified_presence_day_night_light_control.yaml"

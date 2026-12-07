@@ -55,6 +55,7 @@
           "set_primary": "Use the room averages as each room's temperature and humidity",
           "update_interval": "How often room averages and power totals update",
           "quick_labels": "Present / Empty labelling on room pages with LD2410 Tuner radars",
+          "keep_on": "\"Keep lights on\" for a set time on room pages",
           "strip_names": "Leave the room's name out of device names on room pages",
           "arrange": "Rearrange button on room pages",
           "floor_status": "Status badges on each floor of the Overview"
@@ -66,7 +67,8 @@
           "quick_labels": "Needs LD2410 Tuner 1.47 or later. Shown at the top of the room's page. Who may use it is set in LD2410 Tuner's own settings.",
           "strip_names": "For example, \"Kitchen Ceiling Light\" shows as \"Ceiling Light\" in the Kitchen. Entities on a floor leave out the floor's name the same way.",
           "arrange": "Admins get a Rearrange button at the top of each room page, to change the order of its sections and devices.",
-          "floor_status": "Presence, average temperature and humidity, lights on and total power for the whole floor, next to its name."
+          "floor_status": "Presence, average temperature and humidity, lights on and total power for the whole floor, next to its name.",
+          "keep_on": "For rooms run by the Unified light blueprint. Missing force-on/off helpers (for example input_boolean.office_light_force_on and input_boolean.office_light_force_off) are created and added to those automations automatically. The button turns the force-on helper on, and back off when the time is up."
         }
       },
       "floor_entities": {
@@ -106,6 +108,22 @@
         "fans": "Fans on",
         "covers": "Open covers and blinds",
         "battery": "Low batteries"
+      }
+    }
+  },
+  "services": {
+    "keep_lights_on": {
+      "name": "Keep lights on",
+      "description": "Turns a room's Unified light Force-On helpers on, and back off after the given minutes. Replaces any time left; 0 turns them off now.",
+      "fields": {
+        "area_id": {
+          "name": "Room",
+          "description": "The room whose lights to keep on."
+        },
+        "minutes": {
+          "name": "Minutes",
+          "description": "How long from now. 0 turns the hold off."
+        }
       }
     }
   }
