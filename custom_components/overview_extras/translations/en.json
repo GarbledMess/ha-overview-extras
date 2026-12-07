@@ -68,7 +68,7 @@
           "strip_names": "For example, \"Kitchen Ceiling Light\" shows as \"Ceiling Light\" in the Kitchen. Entities on a floor leave out the floor's name the same way.",
           "arrange": "Admins get a Rearrange button at the top of each room page, to change the order of its sections and devices.",
           "floor_status": "Presence, average temperature and humidity, lights on and total power for the whole floor, next to its name.",
-          "keep_on": "For rooms run by the Unified light blueprint. Missing force-on/off helpers (input_boolean.<room>_light_force_on and _force_off) are created and added to those automations automatically. The button turns the force-on helper on, and back off when the time is up."
+          "keep_on": "For rooms run by the Unified light blueprint. Missing force-on/off helpers (for example input_boolean.office_light_force_on and input_boolean.office_light_force_off) are created and added to those automations automatically. The button turns the force-on helper on, and back off when the time is up."
         }
       },
       "floor_entities": {
