@@ -8,6 +8,7 @@
   - If something else turns the helper off first (a Neutral tag, a person, or the blueprint's midnight reset), the timer is dropped. It won't turn off a later force-on.
   - End times survive restarts.
   - LD2410 Tuner isn't told about it: holding a light on says nothing about presence.
+  - **Rooms without a Force-On helper:** admins get a **Set up Keep lights on** button on the room page instead. It asks first, naming what it will create and change. When you press Add, it creates `input_boolean.<room>_light_force_on` (and `_force_off` if the automation has none) and adds them to that room's light automation, the same way saving it in the automation editor does. A helper that already has that name is reused rather than duplicated. Automations kept in YAML files (with no id) can't be changed this way, so they don't get the button.
   - New action `overview_extras.keep_lights_on` (room, minutes; 0 stops it) for your own automations. Turn the control off under General settings.
 
 **After updating:** restart Home Assistant, then refresh the browser or app.

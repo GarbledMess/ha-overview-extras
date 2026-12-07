@@ -24,7 +24,7 @@ from homeassistant.helpers.entity_registry import EVENT_ENTITY_REGISTRY_UPDATED
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.typing import ConfigType
 
-from .keep_on import async_setup_keep_on, rooms
+from .keep_on import async_setup_keep_on, rooms, setup_candidates
 from .sources import apply_selection, candidates_by_area, floor_candidates
 from .const import (
     CONF_AREA_STRIP,
@@ -254,10 +254,11 @@ def ws_set_area_sources(hass: HomeAssistant, connection: websocket_api.ActiveCon
 def ws_keep_on_rooms(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
     """Rooms whose lights can be kept on (their Unified light force-on helpers), and any hold's end."""
     keep_on = hass.data[DOMAIN]["keep_on"]
-    connection.send_result(
-        msg["id"],
-        {"rooms": {area_id: {"entities": ids, "ends": keep_on.ends(area_id)} for area_id, ids in rooms(hass).items()}},
-    )
+    result: dict = {"rooms": {area_id: {"entities": ids, "ends": keep_on.ends(area_id)} for area_id, ids in rooms(hass).items()}}
+    # Admins also get the rooms that could have helpers created and added (the Set up button).
+    if connection.user.is_admin:
+        result["setup"] = setup_candidates(hass)
+    connection.send_result(msg["id"], result)
 
 
 def module_url(options: dict) -> str:

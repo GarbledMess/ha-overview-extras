@@ -46,8 +46,8 @@ def _as_list(value: Any) -> list[str]:
     return [v for v in value or [] if isinstance(v, str)]
 
 
-def _blueprint_inputs(hass: HomeAssistant) -> list[dict]:
-    """The inputs of every automation that uses the Unified light blueprint."""
+def _blueprint_automations(hass: HomeAssistant) -> list[tuple[Any, dict]]:
+    """(automation entity, its inputs) for every automation that uses the Unified light blueprint."""
     from homeassistant.components.automation import DATA_COMPONENT
 
     component = hass.data.get(DATA_COMPONENT)
@@ -59,35 +59,70 @@ def _blueprint_inputs(hass: HomeAssistant) -> list[dict]:
         config = getattr(entity, "_blueprint_inputs", None) or getattr(entity, "raw_config", None) or {}
         use = config.get("use_blueprint") or {}
         if str(use.get("path", "")).replace("\\", "/").endswith(LIGHT_BLUEPRINT):
-            out.append(use.get("input") or {})
+            out.append((entity, use.get("input") or {}))
     return out
+
+
+def _helpers(inputs: dict, key: str) -> list[str]:
+    return [e for e in _as_list(inputs.get(key)) if e.split(".")[0] in ("input_boolean", "switch")]
+
+
+def _light_areas(hass: HomeAssistant, inputs: dict) -> set[str]:
+    """The rooms an automation's lights are in (the entity's own area, else its device's)."""
+    ent_reg = er.async_get(hass)
+    dev_reg = dr.async_get(hass)
+    area_reg = ar.async_get(hass)
+    areas = set()
+    for light in _as_list(inputs.get("light_entities")):
+        entry = ent_reg.async_get(light)
+        area_id = entry.area_id if entry else None
+        if area_id is None and entry and entry.device_id and (device := dev_reg.async_get(entry.device_id)):
+            area_id = device.area_id
+        if area_id and area_reg.async_get_area(area_id):
+            areas.add(area_id)
+    return areas
 
 
 def rooms(hass: HomeAssistant) -> dict[str, list[str]]:
     """{area_id: force-on entities} for rooms whose Unified light automation has force-on helpers.
 
-    A room is the area of the automation's lights (the entity's own area, else its device's).
-    Several automations in a room (e.g. lights and a plug) pool their helpers.
+    A room is the area of the automation's lights. Several automations in a room (e.g. lights
+    and a plug) pool their helpers.
     """
-    ent_reg = er.async_get(hass)
-    dev_reg = dr.async_get(hass)
-    area_reg = ar.async_get(hass)
     out: dict[str, list[str]] = {}
-    for inputs in _blueprint_inputs(hass):
-        force_on = [e for e in _as_list(inputs.get("force_on_entities")) if e.split(".")[0] in ("input_boolean", "switch")]
+    for _entity, inputs in _blueprint_automations(hass):
+        force_on = _helpers(inputs, "force_on_entities")
         if not force_on:
             continue
-        areas = set()
-        for light in _as_list(inputs.get("light_entities")):
-            entry = ent_reg.async_get(light)
-            area_id = entry.area_id if entry else None
-            if area_id is None and entry and entry.device_id and (device := dev_reg.async_get(entry.device_id)):
-                area_id = device.area_id
-            if area_id and area_reg.async_get_area(area_id):
-                areas.add(area_id)
-        for area_id in areas:
+        for area_id in _light_areas(hass, inputs):
             ids = out.setdefault(area_id, [])
             ids.extend(e for e in force_on if e not in ids)
+    return out
+
+
+def setup_candidates(hass: HomeAssistant) -> dict[str, list[dict]]:
+    """Rooms with a Unified light automation but no force-on helper anywhere in the room.
+
+    {area_id: [{"entity_id", "id", "name", "force_off"}]}: the automations the room-page Set up
+    button would give helpers to. Only automations the UI can edit (they have an id) qualify.
+    `force_off` says whether the automation already has a force-off helper.
+    """
+    have = rooms(hass)
+    out: dict[str, list[dict]] = {}
+    for entity, inputs in _blueprint_automations(hass):
+        if _helpers(inputs, "force_on_entities") or not entity.unique_id:
+            continue
+        for area_id in _light_areas(hass, inputs):
+            if area_id in have:
+                continue
+            out.setdefault(area_id, []).append(
+                {
+                    "entity_id": entity.entity_id,
+                    "id": entity.unique_id,
+                    "name": entity.name,
+                    "force_off": bool(_helpers(inputs, "force_off_entities")),
+                }
+            )
     return out
 
 

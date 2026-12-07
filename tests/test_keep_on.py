@@ -174,3 +174,73 @@ async def test_a_hold_carries_on_across_a_restart(hass, office) -> None:
     assert hass.states.get(FORCE_ON).state == "on"
     await _tick(hass, 21)
     assert hass.states.get(FORCE_ON).state == "off"
+
+
+async def test_setup_candidates_for_admins(hass, hass_ws_client, office) -> None:
+    # The hall's automation has no id here (not editable in the UI), so it isn't offered.
+    client = await hass_ws_client(hass)
+    await client.send_json_auto_id({"type": "overview_extras/keep_on_rooms"})
+    msg = await client.receive_json()
+    assert msg["result"]["setup"] == {}
+
+
+async def test_set_up_helpers_like_the_room_page_does(hass: HomeAssistant, hass_ws_client, hass_client) -> None:
+    """The room page's Set up: create input_booleans, then add them through the automation editor's API."""
+    bp = Path(hass.config.path("blueprints/automation", PATH))
+    bp.parent.mkdir(parents=True, exist_ok=True)
+    bp.write_text(BLUEPRINT)
+    Path(hass.config.path("configuration.yaml")).write_text("automation: !include automations.yaml\n")
+    Path(hass.config.path("automations.yaml")).write_text(
+        "- id: '1700000000001'\n"
+        "  alias: Study - lights\n"
+        "  use_blueprint:\n"
+        f"    path: {PATH}\n"
+        "    input:\n"
+        "      light_entities:\n"
+        "      - light.study_lights\n"
+    )
+    area_reg = ar.async_get(hass)
+    ent_reg = er.async_get(hass)
+    study = area_reg.async_create("Study")
+    light = ent_reg.async_get_or_create("light", "test", "study_lights", suggested_object_id="study_lights")
+    ent_reg.async_update_entity(light.entity_id, area_id=study.id)
+    hass.states.async_set(light.entity_id, "off")
+
+    for domain in ("frontend", "http", "config", "input_boolean"):
+        assert await async_setup_component(hass, domain, {})
+    from homeassistant import config as conf_util
+
+    assert await async_setup_component(hass, "automation", await conf_util.async_hass_config_yaml(hass))
+    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": config_entries.SOURCE_USER})
+    await hass.config_entries.flow.async_configure(result["flow_id"], {})
+    await hass.async_block_till_done()
+
+    client = await hass_ws_client(hass)
+    await client.send_json_auto_id({"type": "overview_extras/keep_on_rooms"})
+    found = (await client.receive_json())["result"]
+    assert found["rooms"] == {}
+    [auto] = found["setup"][study.id]
+    assert auto["id"] == "1700000000001" and auto["force_off"] is False
+
+    # What the room page sends.
+    ids = {}
+    for kind in ("on", "off"):
+        await client.send_json_auto_id({"type": "input_boolean/create", "name": f"Study light force {kind}", "icon": "mdi:lightbulb-on"})
+        msg = await client.receive_json()
+        assert msg["success"], msg
+        ids[kind] = f"input_boolean.{msg['result']['id']}"
+    assert ids == {"on": "input_boolean.study_light_force_on", "off": "input_boolean.study_light_force_off"}
+    http = await hass_client()
+    cfg = await (await http.get("/api/config/automation/config/1700000000001")).json()
+    cfg["use_blueprint"]["input"]["force_on_entities"] = [ids["on"]]
+    cfg["use_blueprint"]["input"]["force_off_entities"] = [ids["off"]]
+    resp = await http.post("/api/config/automation/config/1700000000001", json=cfg)
+    assert resp.status == 200, await resp.text()
+    await hass.async_block_till_done()
+
+    await client.send_json_auto_id({"type": "overview_extras/keep_on_rooms"})
+    found = (await client.receive_json())["result"]
+    assert found["rooms"] == {study.id: {"entities": [ids["on"]], "ends": None}}
+    assert found["setup"] == {}
+    await _keep(hass, study.id, 15)
+    assert hass.states.get(ids["on"]).state == "on"

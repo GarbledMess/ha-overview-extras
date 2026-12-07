@@ -121,7 +121,7 @@ Pressing it turns the room's Force-On helpers on. The blueprint then keeps the l
 - LD2410 Tuner isn't told: holding a light on says nothing about presence.
 - For automations, use the action `overview_extras.keep_lights_on` with `area_id` and `minutes` (0 stops it).
 
-Rooms without a Force-On helper show nothing. Add one in the blueprint automation (Force on/off and tags → Force-On Entities). Turn the control off under General settings.
+Rooms without a Force-On helper show admins a **Set up Keep lights on** button instead. Pressing it asks first, naming the helpers and the automation it will change. **Add** then creates `input_boolean.<room>_light_force_on`, plus `_force_off` if the automation has no Force-Off helper, and adds them to the room's light automation, just as saving it in the automation editor would. A helper that already has that name is reused. Automations defined in YAML files (with no id) can't be changed this way, so they don't get the button: add a helper under Force on/off and tags → Force-On Entities instead. Everyone else sees nothing until a room is set up. Turn the control off under General settings.
 
 ## Extras for custom dashboards
 
