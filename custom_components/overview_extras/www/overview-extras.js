@@ -10,7 +10,7 @@
  * No build step, no dependencies. Load as a dashboard resource (type: module).
  */
 
-const VERSION = "0.7.2";
+const VERSION = "0.8.0";
 
 /* ------------------------------------------------------------------------ */
 /* Constants                                                                 */
@@ -470,6 +470,235 @@ class QuickLabelController {
 }
 
 /* ------------------------------------------------------------------------ */
+/* Keep lights on                                                            */
+/* ------------------------------------------------------------------------ */
+/*
+ * Rooms run by the Unified light blueprint with Force-On helpers get a "Keep lights on"
+ * control: it turns the helpers on, and the integration turns them back off when the time is
+ * up. The blueprint does the holding (lights on, no automatic offs). LD2410 Tuner is never
+ * told: a held light says nothing about presence.
+ */
+
+const KO_DURATIONS = [
+  [15, "15m"],
+  [30, "30m"],
+  [60, "1h"],
+  [120, "2h"],
+  [180, "3h"],
+  [240, "4h"],
+  [480, "8h"],
+];
+const KO_DEFAULT = 60;
+const KO_STORE = "overview-extras-keep-on-minutes";
+
+const keepOn = {
+  _rooms: null, // {areaId: {entities, ends}} or null when unavailable
+  _setup: {}, // admins: {areaId: [automation]} for rooms whose light automation has no force-on helper
+  _at: 0,
+  _loading: null,
+  _listeners: new Set(),
+
+  async load(hass, force = false) {
+    if (!hass?.user || typeof hass.callWS !== "function") return null;
+    if (!force && this._at && Date.now() - this._at < QL_TTL) return this._rooms;
+    this._loading ??= (async () => {
+      let rooms = null;
+      try {
+        const r = await hass.callWS({ type: "overview_extras/keep_on_rooms" });
+        if (r && typeof r.rooms === "object") rooms = r.rooms;
+        this._setup = (r && r.setup) || {};
+        if (Object.keys(this._setup).length) setTimeout(() => this.autoSetup(hass));
+      } catch (e) {
+        rooms = null; // older integration, or used as a plain resource
+      }
+      this._rooms = rooms;
+      this._at = Date.now();
+      this._loading = null;
+      this._notify();
+      return rooms;
+    })();
+    return this._loading;
+  },
+  get(areaId) {
+    return this._rooms?.[areaId] || null;
+  },
+  /**
+   * Give every room's Unified light automation its force-on and force-off helpers, with no
+   * button: an admin's browser does it as soon as it loads. It creates any missing
+   * input_boolean.<room>_light_force_on / _force_off (friendly names "<Room> Light Force On")
+   * and adds them to the automation through the automation editor's own config API. Helpers
+   * with those names are reused, so several automations in a room share one pair. The
+   * integration hands each automation to one browser at a time.
+   */
+  async autoSetup(hass) {
+    if (this._settingUp || !hass?.user?.is_admin) return;
+    const todo = Object.entries(this._setup || {});
+    if (!todo.length) return;
+    this._settingUp = true;
+    const added = [];
+    try {
+      for (const [areaId, autos] of todo) {
+        const name = hass.areas?.[areaId]?.name;
+        if (!name) continue;
+        const helper = async (kind) => {
+          const want = `input_boolean.${slug(name)}_light_force_${kind}`;
+          if (hass.states[want]) return want;
+          const item = await hass.callWS({ type: "input_boolean/create", name: `${titleCase(name)} Light Force ${kind === "on" ? "On" : "Off"}`, icon: kind === "on" ? "mdi:lightbulb-on" : "mdi:lightbulb-off" });
+          added.push(`input_boolean.${item.id}`);
+          return `input_boolean.${item.id}`;
+        };
+        for (const a of autos) {
+          const claim = await hass.callWS({ type: "overview_extras/keep_on_claim", automation_id: a.id });
+          if (!claim?.ok) continue; // another browser is on it
+          const forceOn = a.force_on ? null : await helper("on");
+          const forceOff = a.force_off ? null : await helper("off");
+          const path = `config/automation/config/${encodeURIComponent(a.id)}`;
+          const cfg = await hass.callApi("GET", path);
+          const input = { ...(cfg.use_blueprint?.input || {}) };
+          const add = (key, id) => {
+            if (id) input[key] = [...new Set([...(Array.isArray(input[key]) ? input[key] : input[key] ? [input[key]] : []), id])];
+          };
+          add("force_on_entities", forceOn);
+          add("force_off_entities", forceOff);
+          await hass.callApi("POST", path, { ...cfg, use_blueprint: { ...cfg.use_blueprint, input } });
+        }
+      }
+    } catch (e) {
+      console.warn("[overview-extras] couldn't add the keep-lights-on helpers", e);
+    } finally {
+      this._settingUp = false;
+      this._setup = {};
+      if (added.length) console.info(`[overview-extras] created ${added.join(", ")} for keep lights on`);
+      // The automations reload after each write; ask again once they have.
+      setTimeout(() => this.load(hass, true), 1500);
+    }
+  },
+  /** Whether any of the room's force-on helpers is on (a timed hold, a tag, the dashboard...). */
+  isOn(hass, areaId) {
+    return !!this.get(areaId)?.entities?.some((e) => hass?.states?.[e]?.state === "on");
+  },
+  /** When a timed hold ends, or null (none, or held on with no end, e.g. by a Force-On tag). */
+  ends(hass, areaId) {
+    const t = Date.parse(this.get(areaId)?.ends || "");
+    return this.isOn(hass, areaId) && Number.isFinite(t) && t > Date.now() ? t : null;
+  },
+  minutes() {
+    try {
+      const v = Number(localStorage.getItem(KO_STORE));
+      if (KO_DURATIONS.some(([m]) => m === v)) return v;
+    } catch (e) {
+      /* storage blocked */
+    }
+    return KO_DEFAULT;
+  },
+  setMinutes(v) {
+    try {
+      localStorage.setItem(KO_STORE, String(v));
+    } catch (e) {
+      /* storage blocked */
+    }
+    this._notify();
+  },
+  subscribe(fn) {
+    this._listeners.add(fn);
+    return () => this._listeners.delete(fn);
+  },
+  _notify() {
+    for (const fn of this._listeners) fn();
+  },
+};
+
+const KO_CSS =
+  QL_CSS.replaceAll(".ql", ".ko") +
+  `
+  .ko button { --c: var(--ea-light-color); }
+`;
+
+/** The controls: duration picker and a Keep lights on button (tap again to stop). */
+function keepOnHtml(hass, areaId, areaName) {
+  const on = keepOn.isOn(hass, areaId);
+  const ends = keepOn.ends(hass, areaId);
+  const mins = keepOn.minutes();
+  const text = KO_DURATIONS.find(([m]) => m === mins)?.[1] || `${mins}m`;
+  const opts = KO_DURATIONS.map(([m, t]) => `<option value="${m}"${m === mins ? " selected" : ""}>${t}</option>`).join("");
+  const title = ends
+    ? `${areaName}: lights kept on for another ${fmtLeft(ends - Date.now())}. Tap to stop.`
+    : on
+      ? `${areaName}: lights forced on. Tap to stop.`
+      : `Keep the lights in ${areaName} on for the next ${text}`;
+  const label = ends ? `Lights on · ${fmtLeft(ends - Date.now())}` : on ? "Lights forced on" : "Keep lights on";
+  return `<div class="ko" role="group" aria-label="${esc(`Keep the lights in ${areaName} on`)}">
+    <select data-ko-minutes title="How long to keep the lights on" aria-label="How long to keep the lights on">${opts}</select>
+    <button type="button" data-ko class="${on ? "active" : ""}" title="${esc(title)}" aria-label="${esc(title)}" aria-pressed="${on}"><ha-icon icon="${on ? "mdi:lightbulb-on" : "mdi:lightbulb-on-outline"}"></ha-icon><span>${esc(label)}</span></button>
+  </div>`;
+}
+
+/** Wires a card to the keep-on controls. `host` provides: _hass, _koArea(), _koRender(). */
+class KeepOnController {
+  constructor(host) {
+    this.host = host;
+    this.busy = false;
+  }
+  connect() {
+    this.unsub = keepOn.subscribe(() => this.host._koRender());
+    // The time left counts down between state changes.
+    this.timer = setInterval(() => {
+      const area = this.host._koArea();
+      if (area && keepOn.isOn(this.host._hass, area)) this.host._koRender();
+    }, 15000);
+  }
+  disconnect() {
+    this.unsub?.();
+    clearInterval(this.timer);
+  }
+  handle(ev) {
+    const path = ev.composedPath();
+    if (!path.some((n) => n.classList?.contains("ko"))) return false;
+    ev.stopPropagation();
+    if (ev.type === "change") {
+      const sel = path.find((n) => n.dataset?.koMinutes !== undefined);
+      if (sel) {
+        sel.blur();
+        keepOn.setMinutes(Number(sel.value));
+      }
+      return true;
+    }
+    if (ev.type === "click" && path.some((n) => n.dataset?.ko !== undefined)) this._press();
+    return true;
+  }
+  async _press() {
+    const hass = this.host._hass;
+    const area = this.host._koArea();
+    if (this.busy || !area) return;
+    const minutes = keepOn.isOn(hass, area) ? 0 : keepOn.minutes();
+    this.busy = true;
+    try {
+      await hass.callService("overview_extras", "keep_lights_on", { area_id: area, minutes });
+    } catch (e) {
+      fire(this.host, "hass-notification", { message: `Couldn't keep the lights on: ${e?.message || e?.code || e}` });
+    } finally {
+      this.busy = false;
+      keepOn.load(hass, true); // picks up the new end time
+    }
+  }
+}
+
+/** "living room" -> "Living Room": each word capitalised, the rest left as typed. */
+function titleCase(text) {
+  return String(text).replace(/(^|\s)(\S)/g, (m, sp, c) => sp + c.toUpperCase());
+}
+
+/** Like Home Assistant's slugify for plain names: "Living Room" -> "living_room". */
+function slug(text) {
+  return String(text)
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "");
+}
+
+/* ------------------------------------------------------------------------ */
 /* Shared styles                                                             */
 /* ------------------------------------------------------------------------ */
 
@@ -809,10 +1038,11 @@ class EABaseCard extends HTMLElement {
     this._sig = null;
     this._chips = [];
     this.shadowRoot.addEventListener("click", (ev) => this._onClick(ev));
-    this.shadowRoot.addEventListener("change", (ev) => this._ql?.handle(ev));
+    this.shadowRoot.addEventListener("change", (ev) => this._ql?.handle(ev) || this._ko?.handle(ev));
   }
   connectedCallback() {
     this._ql?.connect();
+    this._ko?.connect();
     // Re-render periodically so "Clear · 5m ago" stays fresh.
     this._timer = setInterval(() => {
       this._sig = null;
@@ -822,6 +1052,7 @@ class EABaseCard extends HTMLElement {
   disconnectedCallback() {
     clearInterval(this._timer);
     this._ql?.disconnect();
+    this._ko?.disconnect();
   }
   set hass(hass) {
     this._hass = hass;
@@ -831,7 +1062,7 @@ class EABaseCard extends HTMLElement {
     return this._hass;
   }
   _onClick(ev) {
-    if (this._ql?.handle(ev)) return;
+    if (this._ql?.handle(ev) || this._ko?.handle(ev)) return;
     if (ev.composedPath().some((n) => n.dataset?.arrange !== undefined)) {
       ev.stopPropagation();
       openArrangeDialog(this._hass, this._config?.area);
@@ -867,6 +1098,7 @@ class EnhancedAreaCard extends EABaseCard {
   constructor() {
     super();
     this._ql = new QuickLabelController(this);
+    this._ko = new KeepOnController(this);
   }
 
   static getStubConfig(hass) {
@@ -911,6 +1143,26 @@ class EnhancedAreaCard extends EABaseCard {
     const area = this._qlArea();
     const name = this._hass?.areas?.[area]?.name || quickLabels.get(area)?.name || area;
     slot.innerHTML = area ? quickLabelHtml(area, name) : "";
+  }
+
+  /* ---- Keep lights on ---- */
+
+  /** The area to show the keep-on controls for, or null. Only room pages (the strip) show them. */
+  _koArea() {
+    const cfg = this._config;
+    if (!cfg || !this._hass || !cfg.hide_header || cfg.keep_on === false) return null;
+    return keepOn.get(cfg.area) ? cfg.area : null;
+  }
+
+  _koRender() {
+    const slot = this.shadowRoot.querySelector(".koslot");
+    if (!slot || this.shadowRoot.activeElement?.tagName === "SELECT") return;
+    const area = this._koArea();
+    const name = this._hass?.areas?.[area]?.name || area;
+    const html = area ? keepOnHtml(this._hass, area, name) : "";
+    if (slot.__ko === html) return;
+    slot.__ko = html;
+    slot.innerHTML = html;
   }
 
   /* ---- Wrapped mode: the real built-in area card plus injected extras ---- */
@@ -1047,6 +1299,10 @@ class EnhancedAreaCard extends EABaseCard {
       (area ? area.name + area.icon + area.picture + area.temperature_entity_id + area.humidity_entity_id : "") +
       (hass.themes?.darkMode ? "d" : "l");
     if (cfg.hide_header && cfg.quick_label !== false) quickLabels.load(hass);
+    if (cfg.hide_header && cfg.keep_on !== false) {
+      keepOn.load(hass);
+      this._koRender(); // follows the switch's state, which isn't in the room signature
+    }
     if (sig === this._sig) return;
     // Re-rendering would close an open duration picker; catch up on the next update.
     if (this.shadowRoot.activeElement?.tagName === "SELECT") return;
@@ -1079,7 +1335,7 @@ class EnhancedAreaCard extends EABaseCard {
         ? `<button type="button" class="arrange" data-arrange title="Change the order of this room's sections and devices"><ha-icon icon="mdi:swap-vertical"></ha-icon><span>Rearrange</span></button>`
         : "";
       this.shadowRoot.innerHTML = `
-        <style>${VARS_CSS}${CHIP_CSS}${QL_CSS}
+        <style>${VARS_CSS}${CHIP_CSS}${QL_CSS}${KO_CSS}
           .top { display: flex; align-items: flex-start; gap: 8px; }
           .top .chips { flex: 1; min-width: 0; }
           .top:not(:has(.chips)) { justify-content: flex-end; }
@@ -1092,13 +1348,16 @@ class EnhancedAreaCard extends EABaseCard {
           }
           .arrange ha-icon { --mdc-icon-size: 16px; }
           .arrange:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 1px; }
-          .top + .qlslot { margin-top: 8px; }
-          .qlslot { max-width: 360px; }
-          .qlslot:empty { display: none; }
+          .top + .slots { margin-top: 8px; }
+          .slots { display: flex; flex-wrap: wrap; gap: 8px; }
+          .slots:not(:has(:not(:empty))) { display: none; }
+          .qlslot, .koslot { flex: 1 1 280px; max-width: 360px; }
+          .qlslot:empty, .koslot:empty { display: none; }
         </style>
         ${strip || arrange ? `<div class="top">${strip}${arrange}</div>` : ""}
-        <div class="qlslot"></div>`;
+        <div class="slots"><div class="qlslot"></div><div class="koslot"></div></div>`;
       this._qlRender();
+      this._koRender();
       return;
     }
 
@@ -1455,6 +1714,7 @@ function globalOptions() {
       if (q.has("max_badges")) card.max_badges = Number(q.get("max_badges"));
       for (const k of ["show_glow", "show_power", "show_presence", "native_power"]) if (bool(k) !== undefined) card[k] = bool(k);
       if (bool("quick_labels") !== undefined) card.quick_label = bool("quick_labels");
+      if (bool("keep_on") !== undefined) card.keep_on = bool("keep_on");
       return {
         card,
         power_exclude: list("power_exclude") || [],
@@ -1953,10 +2213,12 @@ const VIEW_TRANSFORMS = {
   "home-area-view-strategy": (view, config, hass, opts) => {
     let v = enhanceAreaCards(view, opts);
     if (config?.area) v = arrangeRoomPage(v, config.area, hass, opts);
-    // With the strip off, rooms LD2410 Tuner can label still get the label controls on their own,
+    // With the strip off, rooms LD2410 Tuner can label (or whose lights can be kept on) still get those controls on their own,
     // and admins still get the Rearrange button.
     const strip = opts.area_strip !== false;
-    const labels = opts.card?.quick_label !== false && !!opts.quick?.[config?.area];
+    const labels =
+      (opts.card?.quick_label !== false && !!opts.quick?.[config?.area]) ||
+      (opts.card?.keep_on !== false && !!opts.keep?.[config?.area]);
     const arrange = opts.arrange !== false && !!hass.user?.is_admin && (roomModels.get(config?.area)?.length || 0) > 1;
     if ((strip || labels || arrange) && config?.area && Array.isArray(v.sections)) {
       const card = { type: "custom:enhanced-area-card", ...cardOptions(opts, config.area), area: config.area, hide_header: true, grid_options: { columns: "full" } };
@@ -1981,6 +2243,7 @@ function patchStrategyClass(name, cls) {
       o.arrangement ??= await fetchArrangement(hass);
       // Only room pages show the label controls.
       if (name === "home-area-view-strategy" && o.card?.quick_label !== false) o.quick ??= await quickLabels.load(hass);
+      if (name === "home-area-view-strategy" && o.card?.keep_on !== false) o.keep ??= await keepOn.load(hass);
       return VIEW_TRANSFORMS[name](view, config, hass, o);
     } catch (e) {
       console.warn("[enhanced-areas] could not enhance", name, e);
@@ -2433,6 +2696,20 @@ if (!window.customCards.some((c) => c.type === "enhanced-area-card")) {
     }
   );
 }
+
+// Keep lights on: an admin's browser adds any missing force-on/off helpers as soon as it loads,
+// on any page (not just room pages).
+(() => {
+  if (globalOptions()?.card?.keep_on === false) return;
+  let tries = 0;
+  const kick = () => {
+    const hass = document.querySelector("home-assistant")?.hass;
+    if (hass?.user && hass.areas && hass.states) {
+      if (hass.user.is_admin) keepOn.load(hass, true);
+    } else if (++tries < 60) setTimeout(kick, 2000);
+  };
+  setTimeout(kick, 3000);
+})();
 
 console.info(`%c OVERVIEW-EXTRAS %c v${VERSION} `, "background:#f2a20c;color:#000;font-weight:700", "background:#333;color:#fff");
 

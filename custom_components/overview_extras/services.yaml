@@ -1,0 +1,14 @@
+keep_lights_on:
+  fields:
+    area_id:
+      required: true
+      selector:
+        area:
+    minutes:
+      required: true
+      default: 60
+      selector:
+        number:
+          min: 0
+          max: 1440
+          unit_of_measurement: min

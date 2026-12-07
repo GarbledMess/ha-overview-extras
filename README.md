@@ -91,6 +91,7 @@ These entities are deliberately not assigned to the room, so they never count th
 - Use the room averages as each room's temperature and humidity
 - Which badges to show, and the maximum per card (room tiles are small, so the default is 3)
 - Present / Empty labelling on room pages with LD2410 Tuner radars
+- "Keep lights on" for a set time on room pages
 - Entities to ignore completely
 
 ## Labelling rooms for LD2410 Tuner
@@ -107,6 +108,20 @@ Pick a duration, then press Present or Empty:
 The duration you pick is remembered in that browser. Who may label is set in LD2410 Tuner under Configure → **Labelling from room pages**: admins only (the default), everyone, or admins plus users you choose.
 
 Without the tuner, with an older tuner, in rooms without its radars, or for users the tuner doesn't allow, nothing is shown. Turn it off under General settings.
+
+## Keeping lights on for a set time
+
+Rooms run by the Unified light blueprint (`unified_presence_day_night_light_control.yaml`) that have at least one **Force-On Entity** (an input_boolean or switch helper) get a time picker and a **Keep lights on** button on their room page.
+
+Pressing it turns the room's Force-On helpers on. The blueprint then keeps the lights on and makes no automatic offs. When the time is up, Overview Extras turns the helpers back off, and the room goes back to presence control: an empty room turns off after its usual timeout. While the lights are held, the button counts down. Press it again to stop early.
+
+- The rooms come from the blueprint automations: a room is the room its lights are in. Several automations in one room, such as lights and a plug, share the button.
+- If a tag, a person or the blueprint's midnight reset turns the helpers off first, the timer is dropped and won't turn off a later force-on.
+- Helpers turned on some other way show as **Lights forced on**. Pressing the button turns them off.
+- LD2410 Tuner isn't told: holding a light on says nothing about presence.
+- For automations, use the action `overview_extras.keep_lights_on` with `area_id` and `minutes` (0 stops it).
+
+**Helpers are added for you.** Any Unified light automation missing a force-on or force-off helper gets `input_boolean.<room>_light_force_on` and `input_boolean.<room>_light_force_off` (friendly names like "Office Light Force On"), created and added to the automation the next time an admin opens Home Assistant. The change is saved the same way the automation editor saves, so it shows up there. Helpers that already have those names are reused. Every automation made in the UI is covered; only hand-written automations with no `id` are left alone. Turn the whole feature off under General settings.
 
 ## Extras for custom dashboards
 

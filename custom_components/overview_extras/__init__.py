@@ -24,6 +24,7 @@ from homeassistant.helpers.entity_registry import EVENT_ENTITY_REGISTRY_UPDATED
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.typing import ConfigType
 
+from .keep_on import async_setup_keep_on, claim, rooms, setup_candidates
 from .sources import apply_selection, candidates_by_area, floor_candidates
 from .const import (
     CONF_AREA_STRIP,
@@ -33,6 +34,7 @@ from .const import (
     CONF_FLOOR_ENTITIES,
     CONF_FLOOR_SOURCES_EXCLUDED,
     CONF_FLOOR_STATUS,
+    CONF_KEEP_ON,
     CONF_MAX_BADGES,
     CONF_POWER_EXCLUDE,
     CONF_QUICK_LABELS,
@@ -68,8 +70,11 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     websocket_api.async_register_command(hass, ws_set_floor_entities)
     websocket_api.async_register_command(hass, ws_floor_sources)
     websocket_api.async_register_command(hass, ws_set_floor_sources)
+    websocket_api.async_register_command(hass, ws_keep_on_rooms)
+    websocket_api.async_register_command(hass, ws_keep_on_claim)
     store: Store[dict] = Store(hass, LAYOUT_STORAGE_VERSION, LAYOUT_STORAGE_KEY)
     hass.data[DOMAIN] = {"layout_store": store, "layout": (await store.async_load()) or {"areas": {}}}
+    hass.data[DOMAIN]["keep_on"] = await async_setup_keep_on(hass)
     return True
 
 
@@ -245,6 +250,26 @@ def ws_set_area_sources(hass: HomeAssistant, connection: websocket_api.ActiveCon
     connection.send_result(msg["id"], {"excluded": new_options.get(CONF_SOURCES_EXCLUDED, {}).get(area_id, {})})
 
 
+@websocket_api.websocket_command({vol.Required("type"): "overview_extras/keep_on_rooms"})
+@callback
+def ws_keep_on_rooms(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
+    """Rooms whose lights can be kept on (their Unified light force-on helpers), and any hold's end."""
+    keep_on = hass.data[DOMAIN]["keep_on"]
+    result: dict = {"rooms": {area_id: {"entities": ids, "ends": keep_on.ends(area_id)} for area_id, ids in rooms(hass).items()}}
+    # Admins also get the automations still missing helpers; their browser adds them.
+    if connection.user.is_admin:
+        result["setup"] = setup_candidates(hass)
+    connection.send_result(msg["id"], result)
+
+
+@websocket_api.websocket_command({vol.Required("type"): "overview_extras/keep_on_claim", vol.Required("automation_id"): str})
+@websocket_api.require_admin
+@callback
+def ws_keep_on_claim(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
+    """An admin's browser asks to add an automation's helpers; only one gets the go-ahead at a time."""
+    connection.send_result(msg["id"], {"ok": claim(hass, msg["automation_id"])})
+
+
 def module_url(options: dict) -> str:
     """Build the module URL, carrying the options as query parameters."""
     params: dict[str, str] = {"enhance_overview": "1"}
@@ -253,7 +278,7 @@ def module_url(options: dict) -> str:
             params[key] = ",".join(options[key])
     if options.get(CONF_MAX_BADGES) is not None:
         params[CONF_MAX_BADGES] = str(int(options[CONF_MAX_BADGES]))
-    for key in (CONF_SHOW_GLOW, CONF_SHOW_POWER, CONF_SHOW_PRESENCE, CONF_AREA_STRIP, CONF_QUICK_LABELS, CONF_STRIP_NAMES, CONF_ARRANGE, CONF_FLOOR_STATUS):
+    for key in (CONF_SHOW_GLOW, CONF_SHOW_POWER, CONF_SHOW_PRESENCE, CONF_AREA_STRIP, CONF_QUICK_LABELS, CONF_KEEP_ON, CONF_STRIP_NAMES, CONF_ARRANGE, CONF_FLOOR_STATUS):
         if key in options:
             params[key] = "1" if options[key] else "0"
     # Version last: busts the browser cache on upgrade.

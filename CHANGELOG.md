@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.8.0
+
+- **Keep lights on for a set time.** Rooms run by the Unified light blueprint that have a Force-On helper get a time picker (15m to 8h) and a **Keep lights on** button at the top of their room page, next to the Present / Empty buttons. Pressing it turns the room's Force-On helper on, and Overview Extras turns it back off when the time is up. While it's held, the blueprint keeps the lights on and makes no automatic offs. Afterwards the room goes back to presence control.
+  - It uses the helpers you already have, so there's nothing new to create or pick. Rooms are found from the blueprint automations, by the room their lights are in.
+  - While the lights are held, the button shows the time left. Press it again to stop early. If the helper was turned on some other way (a tag or the dashboard), the button reads **Lights forced on**, and pressing it turns the helper off.
+  - If something else turns the helper off first (a Neutral tag, a person, or the blueprint's midnight reset), the timer is dropped. It won't turn off a later force-on.
+  - End times survive restarts.
+  - LD2410 Tuner isn't told about it: holding a light on says nothing about presence.
+  - **Helpers are created for you.** Any Unified light automation missing a force-on or force-off helper gets them automatically: `input_boolean.<room>_light_force_on` and `input_boolean.<room>_light_force_off`, with friendly names like "Office Light Force On". They're added to the automation the same way saving it in the automation editor does. This happens the next time an admin opens Home Assistant in a browser or the app. Helpers that already have those names are reused, so the automations in one room share one pair. Every automation made in the UI is covered. Only hand-written automations with no `id` are left alone, because the editor can't save those either.
+  - New action `overview_extras.keep_lights_on` (room, minutes; 0 stops it) for your own automations. Turn the control off under General settings.
+
+**After updating:** restart Home Assistant, then refresh the browser or app.
+
 ## 0.7.2
 
 - **Fixed: Configure → Floors showed an empty dialog** on Home Assistant 2026.12. The floor is now picked from a dropdown, and the next screen (entities on the floor and its status sources) works as before.
