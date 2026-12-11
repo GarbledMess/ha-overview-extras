@@ -83,6 +83,22 @@ def _floor_entities(hass: HomeAssistant) -> dict[str, list[str]]:
     return entries[0].options.get(CONF_FLOOR_ENTITIES, {}) if entries else {}
 
 
+def _unknown_area(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> bool:
+    """Send an error and return True when msg["area_id"] isn't a room in Home Assistant."""
+    if ar.async_get(hass).async_get_area(msg["area_id"]) is None:
+        connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, f"Unknown area: {msg['area_id']}")
+        return True
+    return False
+
+
+def _unknown_floor(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> bool:
+    """Send an error and return True when msg["floor_id"] isn't a floor in Home Assistant."""
+    if fr.async_get(hass).async_get_floor(msg["floor_id"]) is None:
+        connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, f"Unknown floor: {msg['floor_id']}")
+        return True
+    return False
+
+
 @websocket_api.websocket_command({vol.Required("type"): "overview_extras/arrangement"})
 @callback
 def ws_arrangement(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
@@ -109,6 +125,9 @@ def ws_arrangement(hass: HomeAssistant, connection: websocket_api.ActiveConnecti
 @websocket_api.async_response
 async def ws_set_area_layout(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
     """Save the order of a room page's sections and devices from the Rearrange dialog."""
+    # A reset is allowed for any id, so a deleted room's saved order can still be cleared.
+    if msg["layout"] is not None and _unknown_area(hass, connection, msg):
+        return
     data = hass.data[DOMAIN]
     areas = dict(data["layout"].get("areas", {}))
     if msg["layout"] is None:
@@ -124,13 +143,15 @@ async def ws_set_area_layout(hass: HomeAssistant, connection: websocket_api.Acti
     {
         vol.Required("type"): "overview_extras/set_floor_entities",
         vol.Required("floor_id"): str,
-        vol.Required("entity_ids"): [str],
+        vol.Required("entity_ids"): cv.entity_ids,
     }
 )
 @websocket_api.require_admin
 @callback
 def ws_set_floor_entities(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
     """Tie entities to a floor, from the floor settings dialog. The Overview picks it up on its next refresh."""
+    if _unknown_floor(hass, connection, msg):
+        return
     entries = hass.config_entries.async_entries(DOMAIN)
     if not entries:
         connection.send_error(msg["id"], "not_set_up", "Overview Extras is not set up")
@@ -149,6 +170,8 @@ def ws_set_floor_entities(hass: HomeAssistant, connection: websocket_api.ActiveC
 @callback
 def ws_floor_sources(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
     """For the floor settings dialog: what feeds the floor's summaries, and what was removed."""
+    if _unknown_floor(hass, connection, msg):
+        return
     entries = hass.config_entries.async_entries(DOMAIN)
     if not entries:
         connection.send_error(msg["id"], "not_set_up", "Overview Extras is not set up")
@@ -176,6 +199,8 @@ def ws_floor_sources(hass: HomeAssistant, connection: websocket_api.ActiveConnec
 @callback
 def ws_set_floor_sources(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
     """Save which of a floor's sources feed its summaries (only removals are stored)."""
+    if _unknown_floor(hass, connection, msg):
+        return
     entries = hass.config_entries.async_entries(DOMAIN)
     if not entries:
         connection.send_error(msg["id"], "not_set_up", "Overview Extras is not set up")
@@ -215,6 +240,8 @@ def ws_sources(hass: HomeAssistant, connection: websocket_api.ActiveConnection, 
 @callback
 def ws_area_sources(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
     """For the room settings dialog: a room's candidate sources and which were removed."""
+    if _unknown_area(hass, connection, msg):
+        return
     entries = hass.config_entries.async_entries(DOMAIN)
     if not entries:
         connection.send_error(msg["id"], "not_set_up", "Overview Extras is not set up")
@@ -236,6 +263,8 @@ def ws_area_sources(hass: HomeAssistant, connection: websocket_api.ActiveConnect
 @callback
 def ws_set_area_sources(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
     """Save a room's sources from the room settings dialog."""
+    if _unknown_area(hass, connection, msg):
+        return
     entries = hass.config_entries.async_entries(DOMAIN)
     if not entries:
         connection.send_error(msg["id"], "not_set_up", "Overview Extras is not set up")

@@ -10,7 +10,7 @@
  * No build step, no dependencies. Load as a dashboard resource (type: module).
  */
 
-const VERSION = "0.8.0";
+const VERSION = "0.8.3";
 
 /* ------------------------------------------------------------------------ */
 /* Constants                                                                 */
@@ -50,6 +50,9 @@ const num = (v) => {
 const isUnavail = (s) => !s || s.state === "unavailable" || s.state === "unknown";
 const esc = (s) =>
   String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+/** A CSS url() for an inline style: quotes, backslashes and newlines are CSS-escaped (HTML escaping alone
+ * doesn't protect a style attribute, since the browser decodes entities before parsing the CSS). Still esc() it. */
+const cssUrl = (s) => `url("${String(s ?? "").replace(/["'\\\n\r\f]/g, (c) => `\\${c.charCodeAt(0).toString(16)} `)}")`;
 
 /* ------------------------------------------------------------------------ */
 /* Registry helpers                                                          */
@@ -1409,7 +1412,7 @@ class EnhancedAreaCard extends EABaseCard {
         .chips:empty { display: none; }
       </style>
       <ha-card class="${lit ? "lit" : ""} ${occupied ? "occupied" : ""}">
-        ${picture ? `<div class="bg" style="background-image:url('${esc(area.picture)}')"></div>` : ""}
+        ${picture ? `<div class="bg" style="background-image:${esc(cssUrl(area.picture))}"></div>` : ""}
         <div class="top">
           <div class="icon">
             <ha-icon icon="${esc(area.icon || cfg.icon || "mdi:texture-box")}"></ha-icon>

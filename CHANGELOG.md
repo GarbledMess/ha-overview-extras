@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.8.3
+
+Security and efficiency tidy-up from a code review. Nothing changes in how it looks or works.
+
+- A room picture's address is now escaped properly inside the room card's style, so an odd picture URL can't break the card's styling.
+- The settings commands used by the room, floor and Rearrange dialogs (admin-only, as before) now reject rooms and floors that don't exist, and "Entities on this floor" only accepts valid entity ids.
+- Rebuilding the room and floor summary entities scans the entity registry once instead of twice per platform.
+
+**After updating:** restart Home Assistant, then refresh the browser or app.
+
 ## 0.8.0
 
 - **Keep lights on for a set time.** Rooms run by the Unified light blueprint that have a Force-On helper get a time picker (15m to 8h) and a **Keep lights on** button at the top of their room page, next to the Present / Empty buttons. Pressing it turns the room's Force-On helper on, and Overview Extras turns it back off when the time is up. While it's held, the blueprint keeps the lights on and makes no automatic offs. Afterwards the room goes back to presence control.

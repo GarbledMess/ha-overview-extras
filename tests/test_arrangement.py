@@ -3,7 +3,7 @@
 from homeassistant import config_entries
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
-from homeassistant.helpers import floor_registry as fr
+from homeassistant.helpers import area_registry as ar, floor_registry as fr
 from homeassistant.setup import async_setup_component
 
 from custom_components.overview_extras.const import DOMAIN, LAYOUT_STORAGE_KEY
@@ -19,6 +19,7 @@ async def _setup(hass: HomeAssistant):
 
 async def test_room_layout_saved_and_reset(hass: HomeAssistant, hass_ws_client, hass_storage) -> None:
     await _setup(hass)
+    ar.async_get(hass).async_create("Kitchen")
     client = await hass_ws_client(hass)
 
     await client.send_json_auto_id({"type": "overview_extras/arrangement"})
@@ -220,3 +221,29 @@ async def test_floor_sources_auto_with_exclusions(hass: HomeAssistant, hass_ws_c
     assert hass.states.get(presence_id).attributes["sources"] == [radar]
     # ...the room still uses it
     assert hass.states.get(f"binary_sensor.{DOMAIN}_{bed.id}_presence").state == "on"
+
+
+async def test_unknown_rooms_and_floors_rejected(hass: HomeAssistant, hass_ws_client) -> None:
+    await _setup(hass)
+    client = await hass_ws_client(hass)
+    for msg in (
+        {"type": "overview_extras/set_area_layout", "area_id": "nowhere", "layout": {"sections": [], "cards": {}}},
+        {"type": "overview_extras/area_sources", "area_id": "nowhere"},
+        {"type": "overview_extras/set_area_sources", "area_id": "nowhere", "selected": {}},
+        {"type": "overview_extras/floor_sources", "floor_id": "nowhere"},
+        {"type": "overview_extras/set_floor_sources", "floor_id": "nowhere", "selected": {}},
+        {"type": "overview_extras/set_floor_entities", "floor_id": "nowhere", "entity_ids": []},
+    ):
+        await client.send_json_auto_id(msg)
+        res = await client.receive_json()
+        assert not res["success"], msg
+        assert res["error"]["code"] == "not_found", msg
+    # Clearing a deleted room's saved order still works.
+    await client.send_json_auto_id({"type": "overview_extras/set_area_layout", "area_id": "nowhere", "layout": None})
+    assert (await client.receive_json())["success"]
+    # Floor entities must be entity ids.
+    floor = fr.async_get(hass).async_create("Upstairs")
+    await client.send_json_auto_id({"type": "overview_extras/set_floor_entities", "floor_id": floor.floor_id, "entity_ids": ["not an id"]})
+    res = await client.receive_json()
+    assert not res["success"]
+    assert res["error"]["code"] == "invalid_format"

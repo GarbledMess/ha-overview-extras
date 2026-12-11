@@ -17,7 +17,10 @@ async def async_setup_entry(hass: HomeAssistant, entry, async_add_entities: AddE
     area_reg = ar.async_get(hass)
     interval = float(entry.options.get(CONF_UPDATE_INTERVAL, DEFAULT_UPDATE_INTERVAL))
     entities: list[SensorEntity] = []
-    for area_id, cats in selected_sources(hass, dict(entry.options)).items():
+    options = dict(entry.options)
+    # One registry scan for both the rooms and the floors built from them.
+    rooms = selected_sources(hass, options)
+    for area_id, cats in rooms.items():
         if (area := area_reg.async_get_area(area_id)) is None:
             continue
         if cats["temperature"]:
@@ -29,7 +32,7 @@ async def async_setup_entry(hass: HomeAssistant, entry, async_add_entities: AddE
         if cats["lights"]:
             entities.append(RoomLightsOn(area_id, area.name, "lights", "lights on", cats["lights"]))
     floor_reg = fr.async_get(hass)
-    for floor_id, cats in floor_sources(hass, dict(entry.options)).items():
+    for floor_id, cats in floor_sources(hass, options, rooms).items():
         if (floor := floor_reg.async_get_floor(floor_id)) is None:
             continue
         if cats["temperature"]:
