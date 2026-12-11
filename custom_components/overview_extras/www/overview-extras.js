@@ -10,7 +10,7 @@
  * No build step, no dependencies. Load as a dashboard resource (type: module).
  */
 
-const VERSION = "0.8.3";
+const VERSION = "0.8.1";
 
 /* ------------------------------------------------------------------------ */
 /* Constants                                                                 */
@@ -2286,6 +2286,17 @@ function markDialogDirty(panel) {
   }
 }
 
+/**
+ * A browser or app can keep running an older copy of this file after an update (the page came
+ * from its offline cache). The integration reports its version; if ours differs, say so plainly,
+ * because the old copy behaves differently (for example, Save in Edit floor stays greyed out).
+ */
+function staleNotice(serverVersion) {
+  if (!serverVersion || serverVersion === VERSION) return "";
+  console.warn(`[overview-extras] this page runs v${VERSION} but the integration is v${serverVersion}: refresh`);
+  return `<p class="stale" style="margin:0 0 var(--ha-space-2, 8px);padding:var(--ha-space-2, 8px) var(--ha-space-3, 12px);border-radius:var(--ha-border-radius-md, 8px);background:rgba(var(--rgb-warning-color, 255, 166, 0), 0.15);color:var(--primary-text-color);font-size:var(--ha-font-size-s, 12px);">This page is still running an older copy of Overview Extras (v${VERSION}; installed: v${serverVersion}). Refresh the page to finish updating. In the Home Assistant app: Settings → Companion app → Debugging → Reset frontend cache.</p>`;
+}
+
 /* ------------------------------------------------------------------------ */
 /* Room sources inside HA's own room (area) settings dialog                  */
 /* ------------------------------------------------------------------------ */
@@ -2340,6 +2351,7 @@ class OverviewExtrasAreaSources extends HTMLElement {
         .description { margin: 0 0 var(--ha-space-4, 16px); color: var(--secondary-text-color); font-size: var(--ha-font-size-s, 12px); }
         ha-selector { display: block; margin-bottom: var(--ha-space-4, 16px); }
       </style>
+      ${staleNotice(data.version)}
       <div class="title">Overview Extras sources</div>
       <p class="description">Everything in the room is included, and new entities join automatically. Remove any you don't want.</p>`;
     for (const cat of cats) {
@@ -2467,6 +2479,7 @@ class OverviewExtrasFloorEntities extends HTMLElement {
         .description { margin: 0 0 var(--ha-space-2, 8px); color: var(--secondary-text-color); font-size: var(--ha-font-size-s, 12px); }
         ha-selector { display: block; margin-bottom: var(--ha-space-4, 16px); }
       </style>
+      ${staleNotice(data.version)}
       <h3>Entities on this floor</h3>
       <p class="description">For things that belong to the whole floor rather than one room. Shown under this floor on the Overview, after its rooms.</p>
       <div class="tied"></div>
@@ -2575,8 +2588,27 @@ function patchFloorDialog(cls) {
 }
 
 (function installHooks() {
-  if (window.__enhancedAreasHooked) return;
+  if (window.__enhancedAreasHooked) {
+    // An older copy of this file got here first (the page came from the browser's or app's cache
+    // after an update, and HA then loaded the new version too). The older copy stays in charge
+    // until a refresh, so ask for one.
+    if (window.__overviewExtrasVersion !== VERSION && !window.__overviewExtrasRefreshAsked) {
+      window.__overviewExtrasRefreshAsked = true;
+      console.warn(`[overview-extras] v${window.__overviewExtrasVersion || "older"} is running; refresh to use v${VERSION}`);
+      const notify = () =>
+        document.querySelector("home-assistant")?.dispatchEvent(
+          new CustomEvent("hass-notification", {
+            detail: { message: `Overview Extras was updated to v${VERSION}. Refresh the page to finish updating.`, duration: 15000 },
+            bubbles: true,
+            composed: true,
+          })
+        );
+      setTimeout(notify, 3000);
+    }
+    return;
+  }
   window.__enhancedAreasHooked = true;
+  window.__overviewExtrasVersion = VERSION;
   const AREA_DIALOG = "dialog-area-registry-detail";
   const FLOOR_DIALOG = "dialog-floor-registry-detail";
   const registry = window.customElements;

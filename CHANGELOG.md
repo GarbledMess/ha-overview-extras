@@ -1,12 +1,12 @@
 # Changelog
 
-## 0.8.3
+## 0.8.1
 
-Security and efficiency tidy-up from a code review. Nothing changes in how it looks or works.
-
-- A room picture's address is now escaped properly inside the room card's style, so an odd picture URL can't break the card's styling.
-- The settings commands used by the room, floor and Rearrange dialogs (admin-only, as before) now reject rooms and floors that don't exist, and "Entities on this floor" only accepts valid entity ids.
-- Rebuilding the room and floor summary entities scans the entity registry once instead of twice per platform.
+- **If Save in Edit floor is still greyed out after updating, refresh the page.** The 0.7.2 fix is in the new copy of Overview Extras' script, but a browser or the Home Assistant app can keep running the old copy from its offline cache. Overview Extras now spots this: you get a "refresh the page" message, and Edit floor and room settings show a note until you do. In the Home Assistant app, use Settings → Companion app → Debugging → Reset frontend cache.
+- **Security and efficiency tidy-up** from a code review (nothing changes in how it looks or works):
+  - A room picture's address is now escaped properly inside the room card's style, so an odd picture URL can't break the card's styling.
+  - The settings commands used by the room, floor and Rearrange dialogs (admin-only, as before) now reject rooms and floors that don't exist, and "Entities on this floor" only accepts valid entity ids.
+  - Rebuilding the room and floor summary entities scans the entity registry once instead of twice per platform.
 
 **After updating:** restart Home Assistant, then refresh the browser or app.
 

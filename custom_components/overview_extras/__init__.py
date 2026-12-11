@@ -184,6 +184,7 @@ def ws_floor_sources(hass: HomeAssistant, connection: websocket_api.ActiveConnec
             "candidates": floor_candidates(hass, options).get(floor_id, {}),
             "excluded": options.get(CONF_FLOOR_SOURCES_EXCLUDED, {}).get(floor_id, {}),
             "floor_entities": options.get(CONF_FLOOR_ENTITIES, {}).get(floor_id, []),
+            "version": VERSION,
         },
     )
 
@@ -249,7 +250,7 @@ def ws_area_sources(hass: HomeAssistant, connection: websocket_api.ActiveConnect
     area_id = msg["area_id"]
     candidates = candidates_by_area(hass).get(area_id, {})
     excluded = entries[0].options.get(CONF_SOURCES_EXCLUDED, {}).get(area_id, {})
-    connection.send_result(msg["id"], {"candidates": candidates, "excluded": excluded})
+    connection.send_result(msg["id"], {"candidates": candidates, "excluded": excluded, "version": VERSION})
 
 
 @websocket_api.websocket_command(
