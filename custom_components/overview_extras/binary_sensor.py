@@ -15,17 +15,18 @@ async def async_setup_entry(hass: HomeAssistant, entry, async_add_entities: AddE
     area_reg = ar.async_get(hass)
     floor_reg = fr.async_get(hass)
     options = dict(entry.options)
+    rooms = selected_sources(hass, options)  # one registry scan for rooms and floors
     async_add_entities(
         [
             *(
                 RoomOccupancy(area_id, area.name, "presence", "occupancy", cats["presence"])
-                for area_id, cats in selected_sources(hass, options).items()
+                for area_id, cats in rooms.items()
                 if cats["presence"] and (area := area_reg.async_get_area(area_id)) is not None
             ),
             # A floor is occupied when any of its rooms (or its own presence sensors) is.
             *(
                 RoomOccupancy(floor_id, floor.name, "presence", "occupancy", cats["presence"], floor_id=floor_id)
-                for floor_id, cats in floor_sources(hass, options).items()
+                for floor_id, cats in floor_sources(hass, options, rooms).items()
                 if cats["presence"] and (floor := floor_reg.async_get_floor(floor_id)) is not None
             ),
         ]

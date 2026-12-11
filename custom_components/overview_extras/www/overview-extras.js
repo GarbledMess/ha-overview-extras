@@ -10,7 +10,7 @@
  * No build step, no dependencies. Load as a dashboard resource (type: module).
  */
 
-const VERSION = "0.8.0";
+const VERSION = "0.8.1";
 
 /* ------------------------------------------------------------------------ */
 /* Constants                                                                 */
@@ -50,6 +50,9 @@ const num = (v) => {
 const isUnavail = (s) => !s || s.state === "unavailable" || s.state === "unknown";
 const esc = (s) =>
   String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+/** A CSS url() for an inline style: quotes, backslashes and newlines are CSS-escaped (HTML escaping alone
+ * doesn't protect a style attribute, since the browser decodes entities before parsing the CSS). Still esc() it. */
+const cssUrl = (s) => `url("${String(s ?? "").replace(/["'\\\n\r\f]/g, (c) => `\\${c.charCodeAt(0).toString(16)} `)}")`;
 
 /* ------------------------------------------------------------------------ */
 /* Registry helpers                                                          */
@@ -473,9 +476,10 @@ class QuickLabelController {
 /* Keep lights on                                                            */
 /* ------------------------------------------------------------------------ */
 /*
- * Rooms run by the Unified light blueprint with Force-On helpers get a "Keep lights on"
- * control: it turns the helpers on, and the integration turns them back off when the time is
- * up. The blueprint does the holding (lights on, no automatic offs). LD2410 Tuner is never
+ * Rooms run by the Unified light blueprint get a "Keep lights on" control: it turns the
+ * room's force-on entities on, and the integration turns them back off when the time is up
+ * (automations without one get the integration's own switch, added for them).
+ * The blueprint does the holding (lights on, no automatic offs). LD2410 Tuner is never
  * told: a held light says nothing about presence.
  */
 
@@ -493,7 +497,6 @@ const KO_STORE = "overview-extras-keep-on-minutes";
 
 const keepOn = {
   _rooms: null, // {areaId: {entities, ends}} or null when unavailable
-  _setup: {}, // admins: {areaId: [automation]} for rooms whose light automation has no force-on helper
   _at: 0,
   _loading: null,
   _listeners: new Set(),
@@ -506,8 +509,6 @@ const keepOn = {
       try {
         const r = await hass.callWS({ type: "overview_extras/keep_on_rooms" });
         if (r && typeof r.rooms === "object") rooms = r.rooms;
-        this._setup = (r && r.setup) || {};
-        if (Object.keys(this._setup).length) setTimeout(() => this.autoSetup(hass));
       } catch (e) {
         rooms = null; // older integration, or used as a plain resource
       }
@@ -522,58 +523,7 @@ const keepOn = {
   get(areaId) {
     return this._rooms?.[areaId] || null;
   },
-  /**
-   * Give every room's Unified light automation its force-on and force-off helpers, with no
-   * button: an admin's browser does it as soon as it loads. It creates any missing
-   * input_boolean.<room>_light_force_on / _force_off (friendly names "<Room> Light Force On")
-   * and adds them to the automation through the automation editor's own config API. Helpers
-   * with those names are reused, so several automations in a room share one pair. The
-   * integration hands each automation to one browser at a time.
-   */
-  async autoSetup(hass) {
-    if (this._settingUp || !hass?.user?.is_admin) return;
-    const todo = Object.entries(this._setup || {});
-    if (!todo.length) return;
-    this._settingUp = true;
-    const added = [];
-    try {
-      for (const [areaId, autos] of todo) {
-        const name = hass.areas?.[areaId]?.name;
-        if (!name) continue;
-        const helper = async (kind) => {
-          const want = `input_boolean.${slug(name)}_light_force_${kind}`;
-          if (hass.states[want]) return want;
-          const item = await hass.callWS({ type: "input_boolean/create", name: `${titleCase(name)} Light Force ${kind === "on" ? "On" : "Off"}`, icon: kind === "on" ? "mdi:lightbulb-on" : "mdi:lightbulb-off" });
-          added.push(`input_boolean.${item.id}`);
-          return `input_boolean.${item.id}`;
-        };
-        for (const a of autos) {
-          const claim = await hass.callWS({ type: "overview_extras/keep_on_claim", automation_id: a.id });
-          if (!claim?.ok) continue; // another browser is on it
-          const forceOn = a.force_on ? null : await helper("on");
-          const forceOff = a.force_off ? null : await helper("off");
-          const path = `config/automation/config/${encodeURIComponent(a.id)}`;
-          const cfg = await hass.callApi("GET", path);
-          const input = { ...(cfg.use_blueprint?.input || {}) };
-          const add = (key, id) => {
-            if (id) input[key] = [...new Set([...(Array.isArray(input[key]) ? input[key] : input[key] ? [input[key]] : []), id])];
-          };
-          add("force_on_entities", forceOn);
-          add("force_off_entities", forceOff);
-          await hass.callApi("POST", path, { ...cfg, use_blueprint: { ...cfg.use_blueprint, input } });
-        }
-      }
-    } catch (e) {
-      console.warn("[overview-extras] couldn't add the keep-lights-on helpers", e);
-    } finally {
-      this._settingUp = false;
-      this._setup = {};
-      if (added.length) console.info(`[overview-extras] created ${added.join(", ")} for keep lights on`);
-      // The automations reload after each write; ask again once they have.
-      setTimeout(() => this.load(hass, true), 1500);
-    }
-  },
-  /** Whether any of the room's force-on helpers is on (a timed hold, a tag, the dashboard...). */
+  /** Whether any of the room's force-on entities is on (a timed hold, a tag, the dashboard...). */
   isOn(hass, areaId) {
     return !!this.get(areaId)?.entities?.some((e) => hass?.states?.[e]?.state === "on");
   },
@@ -681,21 +631,6 @@ class KeepOnController {
       keepOn.load(hass, true); // picks up the new end time
     }
   }
-}
-
-/** "living room" -> "Living Room": each word capitalised, the rest left as typed. */
-function titleCase(text) {
-  return String(text).replace(/(^|\s)(\S)/g, (m, sp, c) => sp + c.toUpperCase());
-}
-
-/** Like Home Assistant's slugify for plain names: "Living Room" -> "living_room". */
-function slug(text) {
-  return String(text)
-    .normalize("NFKD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "_")
-    .replace(/^_+|_+$/g, "");
 }
 
 /* ------------------------------------------------------------------------ */
@@ -1409,7 +1344,7 @@ class EnhancedAreaCard extends EABaseCard {
         .chips:empty { display: none; }
       </style>
       <ha-card class="${lit ? "lit" : ""} ${occupied ? "occupied" : ""}">
-        ${picture ? `<div class="bg" style="background-image:url('${esc(area.picture)}')"></div>` : ""}
+        ${picture ? `<div class="bg" style="background-image:${esc(cssUrl(area.picture))}"></div>` : ""}
         <div class="top">
           <div class="icon">
             <ha-icon icon="${esc(area.icon || cfg.icon || "mdi:texture-box")}"></ha-icon>
@@ -2283,6 +2218,17 @@ function markDialogDirty(panel) {
   }
 }
 
+/**
+ * A browser or app can keep running an older copy of this file after an update (the page came
+ * from its offline cache). The integration reports its version; if ours differs, say so plainly,
+ * because the old copy behaves differently (for example, Save in Edit floor stays greyed out).
+ */
+function staleNotice(serverVersion) {
+  if (!serverVersion || serverVersion === VERSION) return "";
+  console.warn(`[overview-extras] this page runs v${VERSION} but the integration is v${serverVersion}: refresh`);
+  return `<p class="stale" style="margin:0 0 var(--ha-space-2, 8px);padding:var(--ha-space-2, 8px) var(--ha-space-3, 12px);border-radius:var(--ha-border-radius-md, 8px);background:rgba(var(--rgb-warning-color, 255, 166, 0), 0.15);color:var(--primary-text-color);font-size:var(--ha-font-size-s, 12px);">This page is still running an older copy of Overview Extras (v${VERSION}; installed: v${serverVersion}). Refresh the page to finish updating. In the Home Assistant app: Settings → Companion app → Debugging → Reset frontend cache.</p>`;
+}
+
 /* ------------------------------------------------------------------------ */
 /* Room sources inside HA's own room (area) settings dialog                  */
 /* ------------------------------------------------------------------------ */
@@ -2337,6 +2283,7 @@ class OverviewExtrasAreaSources extends HTMLElement {
         .description { margin: 0 0 var(--ha-space-4, 16px); color: var(--secondary-text-color); font-size: var(--ha-font-size-s, 12px); }
         ha-selector { display: block; margin-bottom: var(--ha-space-4, 16px); }
       </style>
+      ${staleNotice(data.version)}
       <div class="title">Overview Extras sources</div>
       <p class="description">Everything in the room is included, and new entities join automatically. Remove any you don't want.</p>`;
     for (const cat of cats) {
@@ -2464,6 +2411,7 @@ class OverviewExtrasFloorEntities extends HTMLElement {
         .description { margin: 0 0 var(--ha-space-2, 8px); color: var(--secondary-text-color); font-size: var(--ha-font-size-s, 12px); }
         ha-selector { display: block; margin-bottom: var(--ha-space-4, 16px); }
       </style>
+      ${staleNotice(data.version)}
       <h3>Entities on this floor</h3>
       <p class="description">For things that belong to the whole floor rather than one room. Shown under this floor on the Overview, after its rooms.</p>
       <div class="tied"></div>
@@ -2572,8 +2520,27 @@ function patchFloorDialog(cls) {
 }
 
 (function installHooks() {
-  if (window.__enhancedAreasHooked) return;
+  if (window.__enhancedAreasHooked) {
+    // An older copy of this file got here first (the page came from the browser's or app's cache
+    // after an update, and HA then loaded the new version too). The older copy stays in charge
+    // until a refresh, so ask for one.
+    if (window.__overviewExtrasVersion !== VERSION && !window.__overviewExtrasRefreshAsked) {
+      window.__overviewExtrasRefreshAsked = true;
+      console.warn(`[overview-extras] v${window.__overviewExtrasVersion || "older"} is running; refresh to use v${VERSION}`);
+      const notify = () =>
+        document.querySelector("home-assistant")?.dispatchEvent(
+          new CustomEvent("hass-notification", {
+            detail: { message: `Overview Extras was updated to v${VERSION}. Refresh the page to finish updating.`, duration: 15000 },
+            bubbles: true,
+            composed: true,
+          })
+        );
+      setTimeout(notify, 3000);
+    }
+    return;
+  }
   window.__enhancedAreasHooked = true;
+  window.__overviewExtrasVersion = VERSION;
   const AREA_DIALOG = "dialog-area-registry-detail";
   const FLOOR_DIALOG = "dialog-floor-registry-detail";
   const registry = window.customElements;
@@ -2696,20 +2663,6 @@ if (!window.customCards.some((c) => c.type === "enhanced-area-card")) {
     }
   );
 }
-
-// Keep lights on: an admin's browser adds any missing force-on/off helpers as soon as it loads,
-// on any page (not just room pages).
-(() => {
-  if (globalOptions()?.card?.keep_on === false) return;
-  let tries = 0;
-  const kick = () => {
-    const hass = document.querySelector("home-assistant")?.hass;
-    if (hass?.user && hass.areas && hass.states) {
-      if (hass.user.is_admin) keepOn.load(hass, true);
-    } else if (++tries < 60) setTimeout(kick, 2000);
-  };
-  setTimeout(kick, 3000);
-})();
 
 console.info(`%c OVERVIEW-EXTRAS %c v${VERSION} `, "background:#f2a20c;color:#000;font-weight:700", "background:#333;color:#fff");
 

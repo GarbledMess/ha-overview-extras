@@ -73,15 +73,19 @@ def _category_of(hass: HomeAssistant, entity_id: str) -> str | None:
     return None
 
 
-def floor_candidates(hass: HomeAssistant, options: dict) -> dict[str, dict[str, list[str]]]:
+def floor_candidates(hass: HomeAssistant, options: dict, rooms: dict | None = None) -> dict[str, dict[str, list[str]]]:
     """Per floor, everything that could feed its summaries: its rooms' chosen sources plus the
-    entities tied to the floor itself. Picked up automatically; the user only removes."""
-    rooms = selected_sources(hass, options)
+    entities tied to the floor itself. Picked up automatically; the user only removes.
+
+    Pass `rooms` (from selected_sources) when the caller already has it, to skip a registry scan."""
+    if rooms is None:
+        rooms = selected_sources(hass, options)
     floor_entities = options.get(CONF_FLOOR_ENTITIES, {})
+    areas = ar.async_get(hass).async_list_areas()
     out: dict[str, dict[str, list[str]]] = {}
     for floor in fr.async_get(hass).async_list_floors():
         cats: dict[str, set[str]] = {c: set() for c in CATEGORIES}
-        for area in ar.async_get(hass).async_list_areas():
+        for area in areas:
             if area.floor_id == floor.floor_id:
                 for cat, ids in rooms.get(area.id, {}).items():
                     cats[cat].update(ids)
@@ -93,12 +97,12 @@ def floor_candidates(hass: HomeAssistant, options: dict) -> dict[str, dict[str, 
     return out
 
 
-def floor_sources(hass: HomeAssistant, options: dict) -> dict[str, dict[str, list[str]]]:
+def floor_sources(hass: HomeAssistant, options: dict, rooms: dict | None = None) -> dict[str, dict[str, list[str]]]:
     """Floor candidates minus what the user removed for that floor."""
     removed = options.get(CONF_FLOOR_SOURCES_EXCLUDED, {})
     return {
         floor_id: {cat: [e for e in ids if e not in removed.get(floor_id, {}).get(cat, [])] for cat, ids in cats.items()}
-        for floor_id, cats in floor_candidates(hass, options).items()
+        for floor_id, cats in floor_candidates(hass, options, rooms).items()
     }
 
 
