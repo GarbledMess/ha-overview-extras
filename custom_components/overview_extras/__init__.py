@@ -24,7 +24,8 @@ from homeassistant.helpers.entity_registry import EVENT_ENTITY_REGISTRY_UPDATED
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.typing import ConfigType
 
-from .keep_on import async_setup_keep_on, claim, rooms, setup_candidates
+from .force_entities import ForceEntities
+from .keep_on import async_setup_keep_on, rooms
 from .sources import apply_selection, candidates_by_area, floor_candidates
 from .const import (
     CONF_AREA_STRIP,
@@ -71,7 +72,6 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     websocket_api.async_register_command(hass, ws_floor_sources)
     websocket_api.async_register_command(hass, ws_set_floor_sources)
     websocket_api.async_register_command(hass, ws_keep_on_rooms)
-    websocket_api.async_register_command(hass, ws_keep_on_claim)
     store: Store[dict] = Store(hass, LAYOUT_STORAGE_VERSION, LAYOUT_STORAGE_KEY)
     hass.data[DOMAIN] = {"layout_store": store, "layout": (await store.async_load()) or {"areas": {}}}
     hass.data[DOMAIN]["keep_on"] = await async_setup_keep_on(hass)
@@ -285,19 +285,10 @@ def ws_set_area_sources(hass: HomeAssistant, connection: websocket_api.ActiveCon
 def ws_keep_on_rooms(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
     """Rooms whose lights can be kept on (their Unified light force-on helpers), and any hold's end."""
     keep_on = hass.data[DOMAIN]["keep_on"]
-    result: dict = {"rooms": {area_id: {"entities": ids, "ends": keep_on.ends(area_id)} for area_id, ids in rooms(hass).items()}}
-    # Admins also get the automations still missing helpers; their browser adds them.
-    if connection.user.is_admin:
-        result["setup"] = setup_candidates(hass)
-    connection.send_result(msg["id"], result)
-
-
-@websocket_api.websocket_command({vol.Required("type"): "overview_extras/keep_on_claim", vol.Required("automation_id"): str})
-@websocket_api.require_admin
-@callback
-def ws_keep_on_claim(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
-    """An admin's browser asks to add an automation's helpers; only one gets the go-ahead at a time."""
-    connection.send_result(msg["id"], {"ok": claim(hass, msg["automation_id"])})
+    connection.send_result(
+        msg["id"],
+        {"rooms": {area_id: {"entities": ids, "ends": keep_on.ends(area_id)} for area_id, ids in rooms(hass).items()}},
+    )
 
 
 def module_url(options: dict) -> str:
@@ -321,7 +312,15 @@ async def async_setup_entry(hass: HomeAssistant, entry: OverviewExtrasConfigEntr
     url = module_url(dict(entry.options))
     add_extra_js_url(hass, url)
     entry.runtime_data = url
+    force = None
+    if entry.options.get(CONF_KEEP_ON, True):
+        # Force-on/off switches for light automations that have none (Keep lights on).
+        force = ForceEntities(hass)
+        await force.async_load()
+    hass.data[DOMAIN]["force"] = force
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    if force is not None:
+        force.async_start(entry)
     _watch_for_new_sources(hass, entry)
     return True
 
@@ -365,7 +364,9 @@ async def async_unload_entry(hass: HomeAssistant, entry: OverviewExtrasConfigEnt
         remove_extra_js_url(hass, entry.runtime_data)
     except (KeyError, ValueError):
         pass
-    return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+    unloaded = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+    hass.data[DOMAIN]["force"] = None
+    return unloaded
 
 
 async def async_remove_entry(hass: HomeAssistant, entry: OverviewExtrasConfigEntry) -> None:

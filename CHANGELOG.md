@@ -2,6 +2,8 @@
 
 ## 0.8.1
 
+- **Fixed: no Keep lights on buttons on Home Assistant 2026.12.** Home Assistant 2026.12 moved where an automation keeps its blueprint inputs, so Overview Extras found no light automations, and showed no buttons and added nothing. It now reads both the old and the new place.
+- **Force entities come from Overview Extras.** Light automations missing a force-on or force-off entity now get the integration's own switches, such as `switch.office_light_force_on` ("Office Light Force On") and `switch.office_light_force_off`. These replace the input_boolean helpers that 0.8.0 tried to create. The switches are put in the room. They're added to the automation's Force-On and Force-Off Entities in automations.yaml, the same way the automation editor saves, and the automation is reloaded. A notification lists what was changed. This happens when Home Assistant starts and whenever automations are reloaded, without needing a browser open. Force entities an automation already has are left as they are.
 - **If Save in Edit floor is still greyed out after updating, refresh the page.** The 0.7.2 fix is in the new copy of Overview Extras' script, but a browser or the Home Assistant app can keep running the old copy from its offline cache. Overview Extras now spots this: you get a "refresh the page" message, and Edit floor and room settings show a note until you do. In the Home Assistant app, use Settings → Companion app → Debugging → Reset frontend cache.
 - **Security and efficiency tidy-up** from a code review (nothing changes in how it looks or works):
   - A room picture's address is now escaped properly inside the room card's style, so an odd picture URL can't break the card's styling.

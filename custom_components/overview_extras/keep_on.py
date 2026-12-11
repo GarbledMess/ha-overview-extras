@@ -5,8 +5,9 @@ Entities is on (and stops every automatic off). So "keep the lights on for an ho
 those helpers on now, and off again in an hour. The rooms come from the automations that use
 the blueprint, by the area of their lights.
 
-Missing helpers are added for the user: an admin's browser creates input_booleans and adds them
-to the automation through the automation editor's API (see `setup_candidates` and the frontend).
+Automations missing a force-on or force-off entity get one: Overview Extras creates its own
+switch entities for the room ("Office Light Force On" / "Off", see switch.py) and adds them to
+the automation in automations.yaml, as the automation editor's Save would (see `async_wire`).
 
 A timed hold is dropped, without touching anything, once something else turns all its helpers
 off (a Neutral tag, a person, the blueprint's midnight reset). End times are stored, so a hold
@@ -17,7 +18,6 @@ start-up.
 from __future__ import annotations
 
 import logging
-import time
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -59,12 +59,24 @@ def _blueprint_automations(hass: HomeAssistant) -> list[tuple[Any, dict]]:
         return []
     out = []
     for entity in component.entities:
-        # The automation's blueprint config with its inputs (what `referenced_blueprint` reads).
-        config = getattr(entity, "_blueprint_inputs", None) or getattr(entity, "raw_config", None) or {}
-        use = config.get("use_blueprint") or {}
+        use = blueprint_config(entity)
         if str(use.get("path", "")).replace("\\", "/").endswith(LIGHT_BLUEPRINT):
             out.append((entity, use.get("input") or {}))
     return out
+
+
+def blueprint_config(entity: Any) -> dict:
+    """An automation's `use_blueprint` block (path and inputs), or {}.
+
+    Home Assistant keeps it on the automation entity as `raw_blueprint_inputs` since 2026.12 and
+    as `_blueprint_inputs` before. `raw_config` is the config with the blueprint already applied,
+    so it only has `use_blueprint` for an automation whose blueprint failed to load.
+    """
+    for attr in ("raw_blueprint_inputs", "_blueprint_inputs", "raw_config"):
+        config = getattr(entity, attr, None)
+        if isinstance(config, dict) and isinstance(use := config.get("use_blueprint"), dict):
+            return use
+    return {}
 
 
 def _helpers(inputs: dict, key: str) -> list[str]:
@@ -108,9 +120,8 @@ def setup_candidates(hass: HomeAssistant) -> dict[str, list[dict]]:
     """Unified light automations missing a force-on or force-off helper, by room.
 
     {area_id: [{"entity_id", "id", "name", "force_on", "force_off"}]}, where force_on/force_off
-    say which helpers the automation already has. An admin's browser creates the missing ones
-    and adds them. Only automations the automation editor can save qualify: the ones in
-    automations.yaml with an id (every automation made in the UI).
+    say which it already has. Only automations the automation editor can save qualify: the ones
+    in automations.yaml with an id (every automation made in the UI).
     """
     out: dict[str, list[dict]] = {}
     for entity, inputs in _blueprint_automations(hass):
@@ -131,19 +142,6 @@ async def _switch(hass: HomeAssistant, service: str, entities: list[str], contex
     for domain in sorted({e.split(".")[0] for e in entities}):
         ids = [e for e in entities if e.startswith(f"{domain}.")]
         await hass.services.async_call(domain, service, {"entity_id": ids}, blocking=True, context=context)
-
-
-CLAIM_SECONDS = 120
-
-
-def claim(hass: HomeAssistant, automation_id: str) -> bool:
-    """Let one browser at a time add helpers to an automation, so two open tabs don't both create them."""
-    claims: dict[str, float] = hass.data[DOMAIN].setdefault("keep_on_claims", {})
-    now = time.monotonic()
-    if claims.get(automation_id, 0) > now:
-        return False
-    claims[automation_id] = now + CLAIM_SECONDS
-    return True
 
 
 class KeepOn:
