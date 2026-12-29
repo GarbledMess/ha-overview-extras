@@ -213,44 +213,113 @@ async def _start(hass, area_name="living study"):
     return area
 
 
-ON, OFF = "switch.living_study_light_force_on", "switch.living_study_light_force_off"
+ON, OFF = "input_boolean.living_study_light_force_on", "input_boolean.living_study_light_force_off"
 
 
-async def test_force_entities_created_and_added_automatically(hass: HomeAssistant, hass_ws_client) -> None:
-    """A UI-made light automation with no force entities gets the integration's switches, wired in."""
+async def _setup_list(client):
+    await client.send_json_auto_id({"type": "overview_extras/keep_on_rooms"})
+    return (await client.receive_json())["result"]
+
+
+async def _browser(hass, client, http, area_id, auto):
+    """What an admin's browser does on load (the frontend's keepOn.autoSetup)."""
+    await client.send_json_auto_id({"type": "overview_extras/keep_on_claim", "automation_id": auto["id"]})
+    assert (await client.receive_json())["result"] == {"ok": True}
+    made = {}
+    for kind in ("on", "off"):
+        if auto[f"force_{kind}"]:
+            continue
+        await client.send_json_auto_id({"type": "input_boolean/create", "name": f"Living Study Light Force {kind.title()}"})
+        msg = await client.receive_json()
+        assert msg["success"], msg
+        made[kind] = f"input_boolean.{msg['result']['id']}"
+        await hass.async_block_till_done()
+        await client.send_json_auto_id({"type": "config/entity_registry/update", "entity_id": made[kind], "area_id": area_id})
+        assert (await client.receive_json())["success"]
+    path = f"/api/config/automation/config/{auto['id']}"
+    cfg = await (await http.get(path)).json()
+    inputs = cfg["use_blueprint"]["input"]
+    for kind, key in (("on", "force_on_entities"), ("off", "force_off_entities")):
+        ids = [e for e in inputs.get(key, []) if e not in auto["replace"]]
+        if kind in made:
+            ids.append(made[kind])
+        inputs[key] = ids
+    resp = await http.post(path, json=cfg)
+    assert resp.status == 200, await resp.text()
+    await hass.async_block_till_done()
+    await _tick(hass, 1)
+    return made
+
+
+async def test_helpers_for_an_automation_without_force_entities(hass: HomeAssistant, hass_ws_client, hass_client) -> None:
     automations = _study_automations(hass)
+    assert await async_setup_component(hass, "input_boolean", {})
+    assert await async_setup_component(hass, "config", {})
     study = await _start(hass)
-    ent_reg = er.async_get(hass)
+    client = await hass_ws_client(hass)
+    found = await _setup_list(client)
+    assert found["rooms"] == {}
+    [auto] = found["setup"][study.id]
+    assert (auto["force_on"], auto["force_off"], auto["replace"]) == (False, False, [])
+    # Nothing of ours is created any more.
+    assert not [e for e in hass.states.async_entity_ids("switch") if "force" in e]
 
-    # Entities: underscores in the ids, each word capitalised in the names, in the room.
+    made = await _browser(hass, client, await hass_client(), study.id, auto)
+    assert made == {"on": ON, "off": OFF}
+    ent_reg = er.async_get(hass)
     assert hass.states.get(ON).attributes["friendly_name"] == "Living Study Light Force On"
-    assert hass.states.get(OFF).attributes["friendly_name"] == "Living Study Light Force Off"
     assert ent_reg.async_get(ON).area_id == study.id
-    # Added to the automation, which was reloaded with them: the room now has its button.
-    text = automations.read_text()
-    assert ON in text and OFF in text and "Study - lights" in text
-    assert await _rooms(hass, hass_ws_client) == {study.id: {"entities": [ON], "ends": None}}
+    assert ON in automations.read_text() and OFF in automations.read_text()
+    found = await _setup_list(client)
+    assert found == {"rooms": {study.id: {"entities": [ON], "ends": None}}, "setup": {}}
     await _keep(hass, study.id, 15)
     assert hass.states.get(ON).state == "on"
     await _keep(hass, study.id, 0)
-    assert hass.states.get(ON).state == "off"
 
-    # Nothing changes on a later reload.
-    before = automations.read_text()
-    await hass.services.async_call("automation", "reload", blocking=True)
+
+async def test_old_switches_are_swapped_for_helpers_then_removed(hass: HomeAssistant, hass_ws_client, hass_client, hass_storage) -> None:
+    """A room 0.8.1 gave our switches: the helpers replace them, and the switches go."""
+    old_on, old_off = "switch.living_study_light_force_on", "switch.living_study_light_force_off"
+    automations = _study_automations(
+        hass, f"      force_on_entities:\n      - {old_on}\n      force_off_entities:\n      - {old_off}\n"
+    )
+    area = ar.async_get(hass).async_create("living study")
+    hass_storage[f"{DOMAIN}.force_entities"] = {"version": 1, "key": f"{DOMAIN}.force_entities", "data": {"rooms": {area.id: ["off", "on"]}}}
+    assert await async_setup_component(hass, "input_boolean", {})
+    assert await async_setup_component(hass, "config", {})
+    ent_reg = er.async_get(hass)
+    light = ent_reg.async_get_or_create("light", "test", "study_lights", suggested_object_id="study_lights")
+    ent_reg.async_update_entity(light.entity_id, area_id=area.id)
+    hass.states.async_set(light.entity_id, "off")
+    assert await async_setup_component(hass, "frontend", {})
+    from homeassistant import config as conf_util
+
+    assert await async_setup_component(hass, "automation", await conf_util.async_hass_config_yaml(hass))
+    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": config_entries.SOURCE_USER})
+    await hass.config_entries.flow.async_configure(result["flow_id"], {})
+    await hass.async_block_till_done()
     await _tick(hass, 1)
-    assert automations.read_text() == before
+    # Still served while the automation uses them.
+    assert hass.states.get(old_on) is not None
 
-
-async def test_only_the_missing_kind_is_added(hass: HomeAssistant) -> None:
-    automations = _study_automations(hass, "      force_on_entities:\n      - input_boolean.study_force_on\n")
-    assert await async_setup_component(hass, "input_boolean", {"input_boolean": {"study_force_on": {}}})
-    await _start(hass)
+    client = await hass_ws_client(hass)
+    [auto] = (await _setup_list(client))["setup"][area.id]
+    assert (auto["force_on"], auto["force_off"], sorted(auto["replace"])) == (False, False, [old_off, old_on])
+    await _browser(hass, client, await hass_client(), area.id, auto)
+    await _tick(hass, 1)
     text = automations.read_text()
-    assert "input_boolean.study_force_on" in text and OFF in text and ON not in text
-    assert hass.states.get(ON) is None
+    assert ON in text and OFF in text and old_on not in text and old_off not in text
+    assert ent_reg.async_get(old_on) is None and ent_reg.async_get(old_off) is None
+    assert (await _setup_list(client))["setup"] == {}
 
 
+async def test_only_the_missing_kind_is_needed(hass: HomeAssistant, hass_ws_client) -> None:
+    _study_automations(hass, "      force_on_entities:\n      - input_boolean.study_force_on\n")
+    assert await async_setup_component(hass, "input_boolean", {"input_boolean": {"study_force_on": {}}})
+    study = await _start(hass)
+    client = await hass_ws_client(hass)
+    [auto] = (await _setup_list(client))["setup"][study.id]
+    assert (auto["force_on"], auto["force_off"]) == (True, False)
 def test_blueprint_inputs_from_either_ha_version() -> None:
     from custom_components.overview_extras.keep_on import blueprint_config
 
