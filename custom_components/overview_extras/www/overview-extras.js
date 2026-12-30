@@ -541,12 +541,48 @@ const keepOn = {
     if (!todo.length) return;
     this._settingUp = true;
     let wrote = false;
+    // Labels "Lights" and "Overview", and the Helpers page category "Lights". Existing ones with a
+    // matching name (any case; "Light"/"Lighting" count as Lights) are used before new ones are made.
+    let tags;
+    const findOrMake = async (list, names, make) => {
+      const want = names.map((n) => n.toLowerCase());
+      const hit = list.find((x) => want.includes(String(x.name).trim().toLowerCase()));
+      return hit || (await make());
+    };
+    const getTags = async () => {
+      if (tags) return tags;
+      const labels = await hass.callWS({ type: "config/label_registry/list" });
+      const cats = await hass.callWS({ type: "config/category_registry/list", scope: "helpers" });
+      const lights = await findOrMake(labels, ["Lights", "Light", "Lighting"], () =>
+        hass.callWS({ type: "config/label_registry/create", name: "Lights", icon: "mdi:lightbulb-group" })
+      );
+      const overview = await findOrMake(labels, ["Overview", "Overview Extras"], () =>
+        hass.callWS({ type: "config/label_registry/create", name: "Overview", icon: "mdi:view-dashboard" })
+      );
+      const category = await findOrMake(cats, ["Lights", "Light", "Lighting"], () =>
+        hass.callWS({ type: "config/category_registry/create", scope: "helpers", name: "Lights", icon: "mdi:lightbulb-group" })
+      );
+      return (tags = { labels: [lights.label_id, overview.label_id], category: category.category_id });
+    };
     const put = async (entityId, areaId) => {
+      let t = null;
+      try {
+        t = await getTags();
+      } catch (err) {
+        console.warn("[overview-extras] couldn't find or add the Lights / Overview labels", err);
+      }
       // A new helper's entity appears a moment after it's created.
       for (let i = 0; i < 10; i++) {
         try {
           const e = await hass.callWS({ type: "config/entity_registry/get", entity_id: entityId });
-          if (!e.area_id) await hass.callWS({ type: "config/entity_registry/update", entity_id: entityId, area_id: areaId });
+          const update = {};
+          if (!e.area_id) update.area_id = areaId;
+          if (t) {
+            const labels = [...new Set([...(e.labels || []), ...t.labels])];
+            if (labels.length !== (e.labels || []).length) update.labels = labels;
+            if (!e.categories?.helpers) update.categories = { helpers: t.category };
+          }
+          if (Object.keys(update).length) await hass.callWS({ type: "config/entity_registry/update", entity_id: entityId, ...update });
           return;
         } catch (err) {
           await new Promise((r) => setTimeout(r, 500));
