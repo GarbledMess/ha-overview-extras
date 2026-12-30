@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.8.2
+
+- **One kind of force entity: real helpers.** Light automations missing a force-on or force-off entity now get input_boolean helpers, such as `input_boolean.office_light_force_on` ("Office Light Force On") and `input_boolean.office_light_force_off`. They show under Settings → Helpers, are put in the room, and you can rename or edit them like any other helper. An admin's browser adds them as soon as it opens Home Assistant (any page), and saves the automation through the automation editor, so nothing is needed from you.
+- **The switches 0.8.1 added are swapped out.** Each automation using `switch.<room>_light_force_on` / `_off` from Overview Extras gets the matching helper in its place, and the switch is removed once no automation uses it. Rooms with one of your own helpers and one of those switches keep your helper and get a new helper for the other kind. Overview Extras no longer creates switches or edits automations.yaml itself.
+- If a helper with the expected name already exists, it's reused rather than duplicated.
+- **Labels and a category on the helpers.** They get the labels **Lights** and **Overview**, and the **Lights** category on the Helpers page. Labels and categories you already have are used when the name matches (any capitalisation; "Light" or "Lighting" count as Lights, "Overview Extras" as Overview), and new ones are made only when nothing matches. Labels a helper already has are kept.
+
+**After updating:** restart Home Assistant, then refresh the browser or app as an admin.
+
 ## 0.8.1
 
 - **Fixed: no Keep lights on buttons on Home Assistant 2026.12.** Home Assistant 2026.12 moved where an automation keeps its blueprint inputs, so Overview Extras found no light automations, and showed no buttons and added nothing. It now reads both the old and the new place.

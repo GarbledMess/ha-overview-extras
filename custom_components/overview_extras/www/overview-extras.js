@@ -10,7 +10,7 @@
  * No build step, no dependencies. Load as a dashboard resource (type: module).
  */
 
-const VERSION = "0.8.1";
+const VERSION = "0.8.2";
 
 /* ------------------------------------------------------------------------ */
 /* Constants                                                                 */
@@ -478,7 +478,7 @@ class QuickLabelController {
 /*
  * Rooms run by the Unified light blueprint get a "Keep lights on" control: it turns the
  * room's force-on entities on, and the integration turns them back off when the time is up
- * (automations without one get the integration's own switch, added for them).
+ * (automations without one get input_boolean helpers, added for them by an admin's browser).
  * The blueprint does the holding (lights on, no automatic offs). LD2410 Tuner is never
  * told: a held light says nothing about presence.
  */
@@ -497,6 +497,8 @@ const KO_STORE = "overview-extras-keep-on-minutes";
 
 const keepOn = {
   _rooms: null, // {areaId: {entities, ends}} or null when unavailable
+  _setup: {}, // admins: {areaId: [automation]} for light automations still needing force helpers
+  _tried: new Set(), // automation ids already attempted on this page, so a failure never loops
   _at: 0,
   _loading: null,
   _listeners: new Set(),
@@ -509,6 +511,8 @@ const keepOn = {
       try {
         const r = await hass.callWS({ type: "overview_extras/keep_on_rooms" });
         if (r && typeof r.rooms === "object") rooms = r.rooms;
+        this._setup = (r && r.setup) || {};
+        if (Object.keys(this._setup).length) setTimeout(() => this.autoSetup(hass));
       } catch (e) {
         rooms = null; // older integration, or used as a plain resource
       }
@@ -522,6 +526,119 @@ const keepOn = {
   },
   get(areaId) {
     return this._rooms?.[areaId] || null;
+  },
+  /**
+   * Give each Unified light automation real force-on and force-off helpers, with no button: an
+   * admin's browser does it as soon as it loads. Creates input_boolean.<room>_light_force_on /
+   * _force_off ("Office Light Force On"), puts them in the room, and saves the automation with
+   * them through the automation editor's own API, swapping out the switches 0.8.1 made. Helpers
+   * that already have those names are reused, so a room's automations share one pair.
+   */
+  async autoSetup(hass) {
+    if (this._settingUp || !hass?.user?.is_admin) return;
+    const todo = Object.entries(this._setup || {});
+    this._setup = {};
+    if (!todo.length) return;
+    this._settingUp = true;
+    let wrote = false;
+    // Labels "Lights" and "Overview", and the Helpers page category "Lights". Existing ones with a
+    // matching name (any case; "Light"/"Lighting" count as Lights) are used before new ones are made.
+    let tags;
+    const findOrMake = async (list, names, make) => {
+      const want = names.map((n) => n.toLowerCase());
+      const hit = list.find((x) => want.includes(String(x.name).trim().toLowerCase()));
+      return hit || (await make());
+    };
+    const getTags = async () => {
+      if (tags) return tags;
+      const labels = await hass.callWS({ type: "config/label_registry/list" });
+      const cats = await hass.callWS({ type: "config/category_registry/list", scope: "helpers" });
+      const lights = await findOrMake(labels, ["Lights", "Light", "Lighting"], () =>
+        hass.callWS({ type: "config/label_registry/create", name: "Lights", icon: "mdi:lightbulb-group" })
+      );
+      const overview = await findOrMake(labels, ["Overview", "Overview Extras"], () =>
+        hass.callWS({ type: "config/label_registry/create", name: "Overview", icon: "mdi:view-dashboard" })
+      );
+      const category = await findOrMake(cats, ["Lights", "Light", "Lighting"], () =>
+        hass.callWS({ type: "config/category_registry/create", scope: "helpers", name: "Lights", icon: "mdi:lightbulb-group" })
+      );
+      return (tags = { labels: [lights.label_id, overview.label_id], category: category.category_id });
+    };
+    const put = async (entityId, areaId) => {
+      let t = null;
+      try {
+        t = await getTags();
+      } catch (err) {
+        console.warn("[overview-extras] couldn't find or add the Lights / Overview labels", err);
+      }
+      // A new helper's entity appears a moment after it's created.
+      for (let i = 0; i < 10; i++) {
+        try {
+          const e = await hass.callWS({ type: "config/entity_registry/get", entity_id: entityId });
+          const update = {};
+          if (!e.area_id) update.area_id = areaId;
+          if (t) {
+            const labels = [...new Set([...(e.labels || []), ...t.labels])];
+            if (labels.length !== (e.labels || []).length) update.labels = labels;
+            if (!e.categories?.helpers) update.categories = { helpers: t.category };
+          }
+          if (Object.keys(update).length) await hass.callWS({ type: "config/entity_registry/update", entity_id: entityId, ...update });
+          return;
+        } catch (err) {
+          await new Promise((r) => setTimeout(r, 500));
+        }
+      }
+    };
+    try {
+      for (const [areaId, autos] of todo) {
+        const name = hass.areas?.[areaId]?.name;
+        if (!name) continue;
+        const made = {};
+        const helper = async (kind) => {
+          if (made[kind]) return made[kind];
+          let id = `input_boolean.${slug(name)}_light_force_${kind}`;
+          if (!hass.states[id]) {
+            const item = await hass.callWS({ type: "input_boolean/create", name: `${titleCase(name)} Light Force ${kind === "on" ? "On" : "Off"}`, icon: kind === "on" ? "mdi:lightbulb-on" : "mdi:lightbulb-off" });
+            id = `input_boolean.${item.id}`;
+          }
+          await put(id, areaId);
+          return (made[kind] = id);
+        };
+        for (const a of autos) {
+          if (this._tried.has(a.id)) continue;
+          this._tried.add(a.id);
+          try {
+            const claim = await hass.callWS({ type: "overview_extras/keep_on_claim", automation_id: a.id });
+            if (!claim?.ok) continue; // another browser is on it
+            const forceOn = a.force_on ? null : await helper("on");
+            const forceOff = a.force_off ? null : await helper("off");
+            const path = `config/automation/config/${encodeURIComponent(a.id)}`;
+            const cfg = await hass.callApi("GET", path);
+            const input = { ...(cfg.use_blueprint?.input || {}) };
+            const list = (v) => (Array.isArray(v) ? v : v ? [v] : []);
+            const set = (key, add) => {
+              const ids = list(input[key]).filter((e) => !(a.replace || []).includes(e));
+              if (add && !ids.includes(add)) ids.push(add);
+              input[key] = ids;
+            };
+            set("force_on_entities", forceOn);
+            set("force_off_entities", forceOff);
+            await hass.callApi("POST", path, { ...cfg, use_blueprint: { ...cfg.use_blueprint, input } });
+            wrote = true;
+            console.info(`[overview-extras] keep lights on: ${a.name} now uses ${[forceOn, forceOff].filter(Boolean).join(" and ") || "its own helpers"}`);
+          } catch (e) {
+            // One automation that won't save (e.g. an invalid config) mustn't stop the others.
+            console.warn(`[overview-extras] couldn't add the keep-lights-on helpers to ${a.name}`, e);
+          }
+        }
+      }
+    } catch (e) {
+      console.warn("[overview-extras] couldn't add the keep-lights-on helpers", e);
+    } finally {
+      this._settingUp = false;
+      // The automations reload after each write; ask again once they have.
+      if (wrote) setTimeout(() => this.load(hass, true), 1500);
+    }
   },
   /** Whether any of the room's force-on entities is on (a timed hold, a tag, the dashboard...). */
   isOn(hass, areaId) {
@@ -631,6 +748,21 @@ class KeepOnController {
       keepOn.load(hass, true); // picks up the new end time
     }
   }
+}
+
+/** "living room" -> "Living Room": each word capitalised, the rest left as typed. */
+function titleCase(text) {
+  return String(text).replace(/(^|\s)(\S)/g, (m, sp, c) => sp + c.toUpperCase());
+}
+
+/** Like Home Assistant's slugify for plain names: "Living Room" -> "living_room". */
+function slug(text) {
+  return String(text)
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "");
 }
 
 /* ------------------------------------------------------------------------ */
@@ -2663,6 +2795,20 @@ if (!window.customCards.some((c) => c.type === "enhanced-area-card")) {
     }
   );
 }
+
+// Keep lights on: an admin's browser gives the light automations their force helpers as soon
+// as it loads, on any page (not just room pages).
+(() => {
+  if (globalOptions()?.card?.keep_on === false) return;
+  let tries = 0;
+  const kick = () => {
+    const hass = document.querySelector("home-assistant")?.hass;
+    if (hass?.user && hass.areas && hass.states) {
+      if (hass.user.is_admin) keepOn.load(hass, true);
+    } else if (++tries < 60) setTimeout(kick, 2000);
+  };
+  setTimeout(kick, 3000);
+})();
 
 console.info(`%c OVERVIEW-EXTRAS %c v${VERSION} `, "background:#f2a20c;color:#000;font-weight:700", "background:#333;color:#fff");
 

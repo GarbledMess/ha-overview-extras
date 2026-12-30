@@ -5,9 +5,10 @@ Entities is on (and stops every automatic off). So "keep the lights on for an ho
 those helpers on now, and off again in an hour. The rooms come from the automations that use
 the blueprint, by the area of their lights.
 
-Automations missing a force-on or force-off entity get one: Overview Extras creates its own
-switch entities for the room ("Office Light Force On" / "Off", see switch.py) and adds them to
-the automation in automations.yaml, as the automation editor's Save would (see `async_wire`).
+Automations missing a force-on or force-off helper get one: an admin's browser creates
+input_boolean.<room>_light_force_on / _off ("Office Light Force On"), puts it in the room and
+saves the automation through the automation editor's API (see `setup_candidates`). The
+switches 0.8.1 created instead are swapped out the same way, then removed (force_entities.py).
 
 A timed hold is dropped, without touching anything, once something else turns all its helpers
 off (a Neutral tag, a person, the blueprint's midnight reset). End times are stored, so a hold
@@ -18,6 +19,7 @@ start-up.
 from __future__ import annotations
 
 import logging
+import time
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -83,19 +85,22 @@ def _helpers(inputs: dict, key: str) -> list[str]:
     return [e for e in _as_list(inputs.get(key)) if e.split(".")[0] in ("input_boolean", "switch")]
 
 
-def _light_areas(hass: HomeAssistant, inputs: dict) -> set[str]:
-    """The rooms an automation's lights are in (the entity's own area, else its device's)."""
+def _light_areas(hass: HomeAssistant, inputs: dict) -> dict[str, int]:
+    """The rooms an automation's lights are in, with how many of its lights are in each.
+
+    A light's room is its own area, else its device's.
+    """
     ent_reg = er.async_get(hass)
     dev_reg = dr.async_get(hass)
     area_reg = ar.async_get(hass)
-    areas = set()
+    areas: dict[str, int] = {}
     for light in _as_list(inputs.get("light_entities")):
         entry = ent_reg.async_get(light)
         area_id = entry.area_id if entry else None
         if area_id is None and entry and entry.device_id and (device := dev_reg.async_get(entry.device_id)):
             area_id = device.area_id
         if area_id and area_reg.async_get_area(area_id):
-            areas.add(area_id)
+            areas[area_id] = areas.get(area_id, 0) + 1
     return areas
 
 
@@ -116,25 +121,58 @@ def rooms(hass: HomeAssistant) -> dict[str, list[str]]:
     return out
 
 
-def setup_candidates(hass: HomeAssistant) -> dict[str, list[dict]]:
-    """Unified light automations missing a force-on or force-off helper, by room.
+def _ours(hass: HomeAssistant, entity_id: str) -> bool:
+    """One of the force switches that Overview Extras 0.8.1 created (being replaced by helpers)."""
+    entry = er.async_get(hass).async_get(entity_id)
+    return entry is not None and entry.platform == DOMAIN
 
-    {area_id: [{"entity_id", "id", "name", "force_on", "force_off"}]}, where force_on/force_off
-    say which it already has. Only automations the automation editor can save qualify: the ones
-    in automations.yaml with an id (every automation made in the UI).
+
+def setup_candidates(hass: HomeAssistant) -> dict[str, list[dict]]:
+    """Unified light automations that need force helpers, by room.
+
+    {area_id: [{"entity_id", "id", "name", "force_on", "force_off", "replace"}]}: force_on and
+    force_off say whether the automation already has a helper of that kind (not counting ours),
+    and `replace` lists our old switches to swap out. An admin's browser creates the helpers
+    (input_boolean.<room>_light_force_on / _off, in the room) and saves the automation. Only
+    automations the automation editor can save qualify: those with an id (every one made in the UI).
     """
     out: dict[str, list[dict]] = {}
     for entity, inputs in _blueprint_automations(hass):
-        has_on = bool(_helpers(inputs, "force_on_entities"))
-        has_off = bool(_helpers(inputs, "force_off_entities"))
-        if (has_on and has_off) or not entity.unique_id:
+        if not entity.unique_id:
             continue
-        for area_id in sorted(_light_areas(hass, inputs)):
-            out.setdefault(area_id, []).append(
-                {"entity_id": entity.entity_id, "id": entity.unique_id, "name": entity.name, "force_on": has_on, "force_off": has_off}
-            )
-            break  # one room names the helpers
+        on = _helpers(inputs, "force_on_entities")
+        off = _helpers(inputs, "force_off_entities")
+        replace = [e for e in on + off if _ours(hass, e)]
+        has_on = any(e not in replace for e in on)
+        has_off = any(e not in replace for e in off)
+        if has_on and has_off and not replace:
+            continue
+        areas = _light_areas(hass, inputs)
+        if not areas:
+            continue
+        # The room most of its lights are in names the helpers (ties: alphabetical).
+        area_id = min(areas, key=lambda a: (-areas[a], a))
+        out.setdefault(area_id, []).append(
+            {
+                "entity_id": entity.entity_id,
+                "id": entity.unique_id,
+                "name": entity.name,
+                "force_on": has_on,
+                "force_off": has_off,
+                "replace": replace,
+            }
+        )
     return out
+
+
+def our_switches_in_use(hass: HomeAssistant) -> set[str]:
+    return {
+        e
+        for _entity, inputs in _blueprint_automations(hass)
+        for key in ("force_on_entities", "force_off_entities")
+        for e in _helpers(inputs, key)
+        if _ours(hass, e)
+    }
 
 
 async def _switch(hass: HomeAssistant, service: str, entities: list[str], context: Context | None) -> None:
@@ -142,6 +180,19 @@ async def _switch(hass: HomeAssistant, service: str, entities: list[str], contex
     for domain in sorted({e.split(".")[0] for e in entities}):
         ids = [e for e in entities if e.startswith(f"{domain}.")]
         await hass.services.async_call(domain, service, {"entity_id": ids}, blocking=True, context=context)
+
+
+CLAIM_SECONDS = 120
+
+
+def claim(hass: HomeAssistant, automation_id: str) -> bool:
+    """Let one browser at a time add helpers to an automation, so two open tabs don't both do it."""
+    claims: dict[str, float] = hass.data[DOMAIN].setdefault("keep_on_claims", {})
+    now = time.monotonic()
+    if claims.get(automation_id, 0) > now:
+        return False
+    claims[automation_id] = now + CLAIM_SECONDS
+    return True
 
 
 class KeepOn:
